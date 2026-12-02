@@ -41,7 +41,7 @@ só dos comandos:
 | O webhook do `sync` (`--webhook`, `--webhook-secret`, `--webhook-events`, `--webhook-allow-private`) e o formato do que ele posta | relay dos webhooks (`internal/webhook`) | os webhooks param de receber; sem as flags, o sync roda sem elas e a API diz `"available": false` |
 | O arquivo `LOCK`, com `pid=` | recuperação depois de uma queda | um sync órfão não é encerrado sozinho |
 | O esquema do `wacli.db` (tabelas `messages`, `chats`, `contacts`, `groups`…), lido em modo somente leitura | prévias, nomes, contexto de áudio, saúde | a consulta afetada falha com erro de SQL |
-| O esquema do `session.db` do whatsmeow (`whatsmeow_contacts`, `whatsmeow_lid_map`, `whatsmeow_device`), lido só para nomes e para o seu próprio número e LID | nomes de pessoas, o seu próprio nome, as menções | volta a aparecer número em vez de nome; as menções deixam de ser achadas |
+| O esquema do `session.db` do whatsmeow (`whatsmeow_contacts`, `whatsmeow_lid_map`, `whatsmeow_device`), usado para nomes, para o seu próprio número e LID e para recuperar um vínculo revogado | nomes de pessoas, o seu próprio nome, as menções | volta a aparecer número em vez de nome; as menções deixam de ser achadas |
 
 No app, o wacli é fixado: cada versão do app traz uma versão testada, baixada
 dos releases oficiais e conferida pelo sha256 que eles publicam, e ele só muda
@@ -153,7 +153,10 @@ no Linux; na linha de comando, `~/.wacli` e `~/.whatsapp-mcp`):
 | `exports/` | app | as exportações do `export_messages`, em NDJSON | o tamanho do que foi exportado |
 | `updates/` | app | a versão nova baixada, até ser instalada | o tamanho do instalador |
 
-O app nunca escreve no `wacli.db` nem no `session.db`. A pasta `media/` pode
+O app lê o `wacli.db` em modo somente leitura. Ao parear de novo, se o WhatsApp
+rejeitar o dispositivo e o wacli deixar tanto o marcador `SESSION_REVOKED`
+quanto o registro antigo no `session.db`, o app conclui a remoção desse
+registro com o `LOCK` do wacli em mãos e pede um novo código. A pasta `media/` pode
 ser apagada a qualquer momento: o que for pedido de novo é baixado outra vez,
 se o WhatsApp ainda tiver o arquivo. Desinstalar o app não apaga a pasta de
 dados; **Configurações › Apagar todos os dados deste computador** apaga, depois
