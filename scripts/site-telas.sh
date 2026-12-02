@@ -11,7 +11,7 @@
 #   REAL_WACLI=/path/wacli scripts/site-telas.sh        when the wacli on PATH is not the app's
 #
 # It runs its own instances in a temporary folder, on their own ports, and never
-# touches an installed app or another preview. The browser is the browser-proxy
+# touches an installed app or another preview. The browser is the remote-browser
 # (a Chromium on another machine, reached at localhost:9223 through its tunnel):
 # it cannot open this Mac's 127.0.0.1, so for the length of the capture a small
 # forwarder in site-telas.mjs answers on this Mac's network address and passes
@@ -21,9 +21,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO="$PWD"
 
-PROXY="${BROWSER_PROXY:-http://localhost:9223}"
+PROXY="${REMOTE_BROWSER:-http://localhost:9223}"
 curl -fsS -m 5 "$PROXY/proxy/estado" >/dev/null || {
-  echo "the browser-proxy does not answer at $PROXY (is its tunnel up?)" >&2
+  echo "the remote-browser does not answer at $PROXY (is its tunnel up?)" >&2
   exit 1
 }
 # The real wacli answers the reads, and the Settings screen prints its version:

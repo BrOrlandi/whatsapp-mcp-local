@@ -1,5 +1,5 @@
 // The browser half of scripts/site-telas.sh: a forwarder that lets the
-// browser-proxy (on another machine) open the instances on this Mac's
+// remote-browser (on another machine) open the instances on this Mac's
 // 127.0.0.1, and the screenshots themselves, over the Chrome DevTools
 // Protocol with nothing but Node's own fetch and WebSocket.
 //
