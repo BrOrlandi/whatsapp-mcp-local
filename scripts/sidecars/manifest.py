@@ -25,7 +25,10 @@ ARCHIVES = {
 tag, folder = sys.argv[1], sys.argv[2]
 packages = {}
 for name, (key, accel) in ARCHIVES.items():
-    with open(os.path.join(folder, name), "rb") as f:
+    full = os.path.join(folder, name)
+    if not os.path.exists(full):
+        continue  # optional archives (e.g. CUDA) may not be present
+    with open(full, "rb") as f:
         body = f.read()
     packages[key] = {
         "url": f"https://github.com/{REPO}/releases/download/{tag}/{name}",

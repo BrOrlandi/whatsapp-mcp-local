@@ -6,25 +6,19 @@
 #
 #   scripts/sidecars/package.sh darwin universal <dir with whisper-cli and ffmpeg> <out-dir>
 #   scripts/sidecars/package.sh linux amd64 …
-#   scripts/sidecars/package.sh windows amd64 <dir with ffmpeg.exe> <out-dir> [cuda]
+#   scripts/sidecars/package.sh windows amd64 <dir with whisper-cli.exe and ffmpeg.exe> <out-dir>
 #
-# On Windows, whisper-cli.exe and its DLLs come from whisper.cpp's release.
+# Build whisper-cli.exe with WHISPER_CROSS_WINDOWS=1 scripts/sidecars/build-whisper.sh
+# and ffmpeg.exe with scripts/sidecars/build-ffmpeg.sh before running this.
 set -euo pipefail
 os="$1" arch="$2" in="$3" out="$(mkdir -p "$4" && cd "$4" && pwd)" variant="${5:-}"
-VERSION="${WHISPER_VERSION:-1.9.2}"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 name="transcription_${os}_${arch}${variant:+_$variant}"
 if [ "$os" = windows ]; then
-  zip="whisper-bin-x64.zip"
-  [ "$variant" = cuda ] && zip="whisper-cublas-12.4.0-bin-x64.zip"
-  curl -fsSL -o "$stage/w.zip" "https://github.com/ggml-org/whisper.cpp/releases/download/v${VERSION}/${zip}"
-  mkdir -p "$stage/x" "$stage/pkg"
-  unzip -q "$stage/w.zip" -d "$stage/x"
-  dir="$(dirname "$(find "$stage/x" -name whisper-cli.exe | head -1)")"
-  cp "$dir"/whisper-cli.exe "$dir"/*.dll "$stage/pkg/"
-  cp "$in/ffmpeg.exe" "$stage/pkg/"
-  curl -fsSL -o "$stage/pkg/whisper.cpp-LICENSE.txt" "https://raw.githubusercontent.com/ggml-org/whisper.cpp/v${VERSION}/LICENSE"
+  mkdir -p "$stage/pkg"
+  cp "$in/whisper-cli.exe" "$in/ffmpeg.exe" "$stage/pkg/"
+  [ -f "$in/whisper.cpp-LICENSE.txt" ] && cp "$in/whisper.cpp-LICENSE.txt" "$stage/pkg/"
   (cd "$stage/pkg" && zip -q -r "$out/$name.zip" .)
   file="$out/$name.zip"
 else
