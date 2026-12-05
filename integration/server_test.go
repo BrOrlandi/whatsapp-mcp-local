@@ -4,7 +4,8 @@
 // account: the image up through compose.yml (the "proxy you already run"
 // option, its public listener on this computer's loopback), then what a
 // person and an agent do through the public address: sign in, make a key, the
-// OAuth login, tool calls, and the data surviving a restart. wacli is the
+// OAuth login, tool calls, a file uploaded and drafted, and the data surviving
+// a restart. wacli is the
 // real one in the image, not paired: whatsapp_status answers all the same.
 //
 //	go test -tags integration_server -count=1 -v ./integration/
@@ -179,6 +180,48 @@ func (s *srvStack) tool(credential, name string) map[string]any {
 	return out.Result
 }
 
+// call is a tool call with arguments; it returns the answer's JSON text and
+// whether it is an error.
+func (s *srvStack) call(credential, name string, args map[string]any) (map[string]any, bool) {
+	s.t.Helper()
+	a, _ := json.Marshal(args)
+	resp, body := s.do("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+name+`","arguments":`+string(a)+`}}`,
+		map[string]string{"Authorization": "Bearer " + credential, "Content-Type": "application/json"})
+	var out struct {
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+			IsError bool `json:"isError"`
+		} `json:"result"`
+	}
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &out) != nil || len(out.Result.Content) == 0 {
+		s.t.Fatalf("%s: %d %.300s", name, resp.StatusCode, body)
+	}
+	var res map[string]any
+	_ = json.Unmarshal([]byte(out.Result.Content[0].Text), &res)
+	return res, out.Result.IsError
+}
+
+// upload posts a file to path, with a credential or none.
+func (s *srvStack) upload(path, credential string, file []byte) (int, map[string]any) {
+	s.t.Helper()
+	req, _ := http.NewRequest("POST", s.base+path, bytes.NewReader(file))
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Host = "wa.example.com"
+	if credential != "" {
+		req.Header.Set("Authorization", "Bearer "+credential)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
 func TestServerMode(t *testing.T) {
 	s := srvUp(t)
 	var cookie, key string
@@ -251,6 +294,38 @@ func TestServerMode(t *testing.T) {
 		}
 	})
 
+	var uploaded string
+	t.Run("a file uploaded with the key, then sent by reference", func(t *testing.T) {
+		// Larger than the public address's 2 MiB bound for other bodies.
+		png := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{0}, 3<<20)...)
+		if code, _ := s.upload("/mcp/files", "", png); code != http.StatusUnauthorized {
+			t.Fatalf("an upload without a credential: %d", code)
+		}
+		code, up := s.upload("/mcp/files?name=foto", key, png)
+		uploaded, _ = up["url"].(string)
+		if code != http.StatusCreated || !strings.HasPrefix(uploaded, "upload:") || up["mime_type"] != "image/png" || up["bytes"] != float64(len(png)) {
+			t.Fatalf("the upload: %d %v", code, up)
+		}
+		res, isErr := s.call(key, "send_media_message", map[string]any{"to": "+55 11 90000-0001", "type": "image", "url": uploaded, "dry_run": true})
+		draft, _ := res["draft"].(map[string]any)
+		if isErr || draft["bytes"] != float64(len(png)) || draft["file"] != "foto.png" {
+			t.Fatalf("the draft of the upload: %v", res)
+		}
+		// A path on the agent's computer: a one-time address to upload it.
+		res, isErr = s.call(key, "send_media_message", map[string]any{"to": "+55 11 90000-0001", "type": "document", "url": "/home/ana/nota.pdf"})
+		cmd, _ := res["upload"].(string)
+		address := regexp.MustCompile(srvOrigin + `(/mcp/files/[0-9a-f]{48})`).FindStringSubmatch(cmd)
+		if !isErr || address == nil {
+			t.Fatalf("a path from outside: %v", res)
+		}
+		if code, up := s.upload(address[1], "", []byte("%PDF-1.4 integration")); code != http.StatusCreated || up["name"] != "nota.pdf" || up["mime_type"] != "application/pdf" {
+			t.Fatalf("the upload by address: %d %v", code, up)
+		}
+		if code, _ := s.upload(address[1], "", []byte("again")); code != http.StatusUnauthorized {
+			t.Fatalf("the address used twice: %d", code)
+		}
+	})
+
 	t.Run("the OAuth login and a tool call with its token", func(t *testing.T) {
 		const redirect = "https://client.example.com/callback"
 		resp, body := s.do("POST", "/oauth/register", `{"client_name":"Integration","redirect_uris":["`+redirect+`"]}`, map[string]string{"Content-Type": "application/json"})
@@ -309,10 +384,13 @@ func TestServerMode(t *testing.T) {
 		if res := s.tool(tok.AccessToken, "whatsapp_status"); res["isError"] == true {
 			t.Fatalf("whatsapp_status: %v", res)
 		}
-		// Read-only: a send is refused.
+		// Read-only: a send is refused, and so is an upload.
 		res := s.tool(tok.AccessToken, "send_text_message")
 		if b, _ := json.Marshal(res); res["isError"] != true || !strings.Contains(string(b), "not allowed for this connection") {
 			t.Fatalf("a send with a read-only login: %s", b)
+		}
+		if code, _ := s.upload("/mcp/files", tok.AccessToken, []byte("x")); code != http.StatusForbidden {
+			t.Fatalf("an upload with a read-only login: %d", code)
 		}
 	})
 
@@ -321,6 +399,12 @@ func TestServerMode(t *testing.T) {
 		s.up()
 		if res := s.tool(key, "whatsapp_status"); res["isError"] == true {
 			t.Fatalf("the key after down and up: %v", res)
+		}
+		// Uploads do not survive it.
+		if uploaded != "" {
+			if res, isErr := s.call(key, "send_media_message", map[string]any{"to": "+55 11 90000-0001", "type": "image", "url": uploaded, "dry_run": true}); !isErr {
+				t.Fatalf("an upload after a restart: %v", res)
+			}
 		}
 	})
 }

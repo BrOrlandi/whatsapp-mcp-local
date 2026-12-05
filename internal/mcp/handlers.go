@@ -687,6 +687,7 @@ func (s *Server) sendText(ctx context.Context, a arguments) map[string]any {
 const maxMedia = 100 << 20
 
 func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
+	sentOK := false
 	if strings.TrimSpace(a.To) == "" || strings.TrimSpace(a.URL) == "" {
 		return toolError("to and url are required")
 	}
@@ -702,10 +703,21 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	if fail != nil {
 		return fail
 	}
-	if fromRemote(ctx) {
+	// An uploaded file, by its reference: the caller's own, and still kept.
+	var up *upload
+	if isUploadRef(a.URL) {
+		var err error
+		if up, err = s.uploadSource(ctx, a.URL); err != nil {
+			return toolError("%v", err)
+		}
+		if sticker && !isWebP(up.path) {
+			return toolError("a sticker must be a WebP image, and %s is not one", up.name)
+		}
+	} else if fromRemote(ctx) {
 		src := strings.TrimSpace(a.URL)
-		if filepath.IsAbs(strings.TrimPrefix(src, "file://")) {
-			return toolError("%v", errRemotePath)
+		if clientPath(src) {
+			// A path on the agent's computer: it uploads the file first.
+			return s.uploadInstead(ctx, src)
 		}
 		if !strings.HasPrefix(strings.ToLower(src), "https://") {
 			return toolError("%v", errRemoteHTTPS)
@@ -717,7 +729,11 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 		if reply != nil {
 			draft["reply_to"] = reply.quoted
 		}
-		if src := strings.TrimPrefix(strings.TrimSpace(a.URL), "file://"); filepath.IsAbs(src) {
+		if up != nil {
+			draft["file"] = up.name
+			draft["bytes"] = up.size
+			draft["mime_type"] = up.mime
+		} else if src := strings.TrimPrefix(strings.TrimSpace(a.URL), "file://"); filepath.IsAbs(src) {
 			if fromRemote(ctx) {
 				return toolError("%v", errRemotePath)
 			}
@@ -732,9 +748,21 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 		}
 		return s.dryRun(ctx, a.To, draft)
 	}
-	path, cleanup, err := s.fetchFile(ctx, a.URL, a.Filename)
-	if err != nil {
-		return toolError("%v", err)
+	path, cleanup := "", func() {}
+	if up != nil {
+		// Sent, an upload is deleted; a send that fails keeps it for another
+		// try within its hour.
+		path = up.path
+		defer func() {
+			if sentOK {
+				s.uploads.remove(up.id)
+			}
+		}()
+	} else {
+		var err error
+		if path, cleanup, err = s.fetchFile(ctx, a.URL, a.Filename); err != nil {
+			return toolError("%v", err)
+		}
 	}
 	defer cleanup()
 	if sticker {
@@ -746,6 +774,7 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 			args = append(args, reply.args...)
 		}
 		out, err := s.delegated(ctx, args...)
+		sentOK = err == nil
 		return s.sent(ctx, out, err, webhook.Sent{ReplyTo: strings.TrimSpace(a.ReplyTo), Media: sentMedia(as, path, "", "")})
 	}
 	args := []string{"send", "file", "--to", a.To, "--file", path, "--as", as}
@@ -759,6 +788,7 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 		args = append(args, reply.args...)
 	}
 	out, err := s.delegated(ctx, args...)
+	sentOK = err == nil
 	return s.sent(ctx, out, err, webhook.Sent{ReplyTo: strings.TrimSpace(a.ReplyTo), Media: sentMedia(as, path, a.Filename, a.Caption)})
 }
 

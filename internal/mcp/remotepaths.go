@@ -37,6 +37,7 @@ func (s *Server) serverPaths() []serverPath {
 	}
 	add(s.mediaDir, "media")
 	add(s.exportDir, "exports")
+	add(s.uploads.folder(), "uploads")
 	if s.mediaDir != "" {
 		add(filepath.Dir(s.mediaDir), "data")
 	}

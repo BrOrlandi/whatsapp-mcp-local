@@ -305,13 +305,48 @@ arquivo (`--key-file`).
 
 ### O que muda para uma ferramenta de fora
 
-- Um arquivo para enviar precisa estar num endereço `https` na internet: o
-  servidor não lê arquivos do seu computador.
+- Um arquivo para enviar vem de um endereço `https` na internet ou é mandado
+  antes para o servidor, que não lê arquivos do seu computador. Quando a
+  ferramenta pede para enviar um arquivo do seu computador, a resposta traz um
+  comando `curl` que manda o arquivo para um endereço que vale uma vez, por 15
+  minutos, e devolve uma referência `upload:…`; a ferramenta roda o comando e
+  envia com essa referência. Isso funciona nas ferramentas que rodam comandos
+  (Claude Code, Codex, Cursor); o Claude no navegador e o ChatGPT não rodam, e
+  para eles o arquivo precisa estar num endereço `https`. Veja
+  [Enviar arquivos](#enviar-arquivos).
 - Mídias e exportações chegam como um link no endereço público, que vale por
   dez minutos e não pede senha.
 - As ferramentas que perguntam ao WhatsApp sobre números e grupos
   (`check_numbers`, a foto de perfil, o grupo atualizado) têm um limite por
   conexão: 20 de uma vez, depois uma por minuto.
+
+### Enviar arquivos
+
+Um script ou uma ferramenta que tem a chave manda o arquivo direto, com o
+mesmo cabeçalho do MCP:
+
+```sh
+curl -sSf --data-binary @foto.jpg \
+  -H "Authorization: Bearer wamcp_key_..." \
+  "https://whatsapp.example.com/mcp/files?name=foto.jpg"
+```
+
+O arquivo também pode ir como formulário (`-F file=@foto.jpg`). A resposta
+traz a referência, para o `url` do `send_media_message`:
+
+```json
+{"url": "upload:3f9c…", "name": "foto.jpg", "bytes": 48213, "mime_type": "image/jpeg", "expires_at": "…"}
+```
+
+- Só uma conexão que pode enviar manda arquivos: uma *Só ler* recebe 403.
+- A referência só vale para a conexão que mandou o arquivo, e o arquivo é
+  apagado assim que é enviado, depois de uma hora, ou quando o servidor
+  reinicia. O servidor nunca devolve o arquivo para ninguém.
+- O tipo vem do conteúdo, não do nome. O limite é o do WhatsApp, 100 MiB; cada
+  conexão guarda até 10 arquivos ainda não enviados.
+- No proxy, deixe passar um corpo desse tamanho: o nginx aceita só 1 MB se
+  você não disser outra coisa (`client_max_body_size 110m;`). O túnel da
+  Cloudflare, no plano grátis, aceita até 100 MB por pedido.
 
 ## Conexões
 

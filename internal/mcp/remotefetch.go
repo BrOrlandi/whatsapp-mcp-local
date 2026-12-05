@@ -19,7 +19,7 @@ import (
 // fromRemote reports whether a tool call came from outside this computer.
 func fromRemote(ctx context.Context) bool { return caller.From(ctx).Kind != caller.Local }
 
-var errRemotePath = errors.New("from another computer, a file is sent by its https URL: paths on the server are not reachable")
+var errRemotePath = errors.New("from another computer, a file is sent by its https URL or uploaded to the server first: paths on the server are not reachable")
 
 var errRemoteHTTPS = errors.New("from another computer, a file is sent by its https URL: http is not accepted")
 

@@ -6,6 +6,21 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Servidor: enviar um arquivo que está no seu computador.** Antes, uma
+  ferramenta de IA ligada ao servidor só conseguia mandar uma foto ou um
+  documento que já estivesse num endereço `https` na internet. Agora, quando
+  ela pede para enviar um arquivo do seu computador, o servidor responde com
+  um comando que manda o arquivo para ele (válido uma vez, por 15 minutos);
+  a ferramenta roda esse comando e envia o arquivo no WhatsApp. Funciona nas
+  ferramentas que rodam comandos, como o Claude Code, o Codex e o Cursor. O
+  arquivo fica no servidor só até ser enviado, ou por uma hora, e só a
+  conexão que o mandou consegue usá-lo; uma conexão *Só ler* não manda
+  arquivos. Scripts com uma chave também podem mandar o arquivo direto para
+  `/mcp/files` (veja [docs/servidor.md](docs/servidor.md)). O limite é o do
+  WhatsApp, 100 MiB.
+
 ### Corrigido
 
 - **Conectar outro número não mistura mais as conversas.** Se você conectar
