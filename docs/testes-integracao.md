@@ -19,6 +19,7 @@ público):
 | --- | --- |
 | `TEST_MAC` | o Mac de testes, como `usuario@host` para o `ssh` |
 | `VM` | o id da VM do Windows no VMPal (`vmpal list` mostra) |
+| `VM_LINUX` | o id da VM do Ubuntu no VMPal |
 | `vmpal` | o comando do VMPal: `/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacOS/VMPalMachine --cli` |
 
 ## Suíte automática
@@ -255,6 +256,78 @@ junto em segundos.
 
 ## Linux
 
-Ainda sem roteiro: o Claude Desktop não tem versão para Linux. Quando houver um
-teste a fazer lá (o app, o AppImage, o `.deb`, o Claude Code), a VM entra no
-VMPal do mesmo jeito.
+Uma VM Ubuntu 24.04 (ARM) no VMPal do Mac de testes, comandada como a do
+Windows (`VM_LINUX` é o id dela no `vmpal list`). O Claude Desktop não tem
+versão para Linux; o que se testa lá é o próprio app, o AppImage e o `.deb`.
+
+Para ela rodar sem ninguém na frente:
+
+- **2 CPUs e 4 GB** (`vmpal set $VM_LINUX --cpus 2 --memory 4`, com ela
+  desligada), para sobrar Mac para o resto.
+- **Login automático** ligado: o app precisa de uma sessão gráfica aberta, e o
+  `vmpal exec` roda como quem está logado na tela. Se ela parar na tela de
+  login, `vmpal sign-in $VM_LINUX` entra com a senha que o VMPal guarda.
+- Nada pede `sudo`: o `vmpal exec --admin` roda como root, se um dia precisar.
+- O Ubuntu vem sem `curl`; o script fala com o app por `python3`.
+- Desligue a VM no fim (`vmpal stop $VM_LINUX`): o Mac de testes também roda a
+  VM do Windows.
+
+### Roteiro: o app não fecha ao trocar de página (1.9.6, #15)
+
+Na 1.9.6, todo link do painel fechava o app no Linux: a janela é o WebKitGTK,
+que cai (SIGSEGV dentro do `libwebkit2gtk`) em qualquer navegação com a view
+transition entre documentos ligada. A 1.9.7 a deixa fora do app no Linux. O
+`go test` já guarda isso (`TestNoPageOfTheLinuxAppTurnsOnTheViewTransition`,
+em `internal/panel/style_test.go`); este roteiro confere no WebKitGTK de
+verdade. O app cai **ao navegar**, não ao abrir: só ver o processo vivo depois
+de abrir não prova nada.
+
+```sh
+scripts/linux-vm-check.sh v1.9.6                                  # o controle: tem de dar FAIL
+scripts/linux-vm-check.sh build/bin/WhatsApp-MCP-aarch64.AppImage # este checkout: tem de dar PASS
+```
+
+O AppImage deste checkout sai em Docker, para arm64, como no `release.sh`:
+
+```sh
+. build/go.env
+docker build -q --platform linux/arm64 --build-arg GO_VERSION="$GO_VERSION" -t wamcp-linux-build:arm64 build/linux
+docker run --rm --privileged --platform linux/arm64 -v "$PWD:/src" -w /src -e VERSION=X.Y.Z-dev \
+  wamcp-linux-build:arm64 bash -c 'git config --global --add safe.directory "*" && scripts/build-linux.sh'
+```
+
+O script põe o AppImage na VM (uma versão publicada ele baixa daqui com o `gh`;
+tudo vai pelo `vmpal send-files`), abre o app na sessão gráfica (com
+`--appimage-extract-and-run` quando falta o `libfuse2`, e a chave do Xwayland,
+que a janela usa), espera o painel
+responder e leva a janela por algumas páginas, pela mesma rota que a bandeja
+usa (`POST /api/app/open` com `{"path": "/status"}`), conferindo o processo a
+cada uma. No fim diz `PASS` ou `FAIL`, com o log do app e os crashes do
+`journalctl`/`coredumpctl` desde a abertura, e guarda uma captura da tela da VM
+em `build/bin/linux-check/`.
+
+O teste só vale se a 1.9.6 der `FAIL`. Se ela passar, a navegação pela rota
+não disparou a transição: troque de página clicando, como uma pessoa, e
+confira se o app continua aberto:
+
+```sh
+ssh $TEST_MAC "$vmpal ui $VM_LINUX screenshot -o /tmp/vm.png" && scp $TEST_MAC:/tmp/vm.png .
+ssh $TEST_MAC "$vmpal ui $VM_LINUX click X Y"      # num item do menu do painel
+ssh $TEST_MAC "$vmpal exec $VM_LINUX -- pgrep -f '^[^ ]*whatsapp-mcp-app( |\$)'"   # vazio: o app caiu
+```
+
+(No `pgrep`/`pkill`, o padrão com `^` evita casar o próprio comando que o
+procura, que tem o mesmo nome na linha de comando.)
+
+**Resultado em 2026-12-05: a VM ARM não reproduz o crash.** A 1.9.6 ficou de
+pé no AppImage (WebKitGTK dele) e no binário do `.deb` (o WebKitGTK 2.52.6 do
+Ubuntu), pela rota, clicando nas abas e trocando o idioma, que é a navegação
+que a 1.9.6 deixa com a transição. O app deste checkout também passou, mas sem
+o controle falhar isso não prova a correção. O crash do #15 foi visto em
+máquinas Linux de verdade; na VM, com a GPU virtual do VMPal, o WebKitGTK deve
+seguir outro caminho de desenho. Até haver uma máquina que reproduza, quem
+guarda a correção é o `go test`.
+
+As versões publicadas têm AppImage para `x86_64` e `aarch64`, mas uma beta pode
+sair só com `x86_64` (a v1.9.7-beta.1 saiu assim), que não roda na VM ARM: aí
+compile este checkout para arm64, como acima.

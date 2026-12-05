@@ -28,8 +28,12 @@ var stylesheet = strings.NewReplacer(darkMarker, darkPalette).Replace(baseCSS + 
 // pageStylesheet is the stylesheet a page carries; app is true for the
 // desktop app's own pages.
 func pageStylesheet(app bool) string {
-	return stylesheet + pageTransition(runtime.GOOS, app)
+	return stylesheet + pageTransition(goos, app)
 }
+
+// goos is the system the pages are made for; a variable so the tests can
+// render the Linux app's pages on any system.
+var goos = runtime.GOOS
 
 // pageTransition cross-fades a language change into the same page in the new
 // language, where the browser can (theme.js lets no other navigation do it).
