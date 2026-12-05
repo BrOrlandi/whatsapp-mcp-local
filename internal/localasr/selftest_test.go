@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -221,6 +223,47 @@ func TestDLLNotFound(t *testing.T) {
 		}
 	}
 	if err := unavailableError(UnavailableWindowsRuntime); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "Visual C++") {
+		t.Errorf("%v", err)
+	}
+}
+
+// A missing library is blamed on the Visual C++ runtime only when it is not
+// installed: with it in place, the missing one is another (whisper.dll).
+func TestDLLNotFoundNamesTheRuntimeOnlyWhenItIsMissing(t *testing.T) {
+	if s := dllNotFound(false); !strings.Contains(s, "Visual C++") {
+		t.Errorf("runtime missing: %q", s)
+	}
+	if s := dllNotFound(true); strings.Contains(s, "Visual C++") || !strings.Contains(s, "library") {
+		t.Errorf("runtime installed: %q", s)
+	}
+}
+
+// The CUDA engine is asked for its GPU: a -h that works without ggml
+// saying it found a CUDA device means it would run on the processor.
+func TestCUDASelfTestNeedsTheGPUBackend(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake programs are shell scripts")
+	}
+	dir := t.TempDir()
+	for _, c := range []struct {
+		mode string
+		cuda bool
+		want string
+	}{
+		{"ok", true, ""},
+		{"nogpu", true, UnavailableCUDA},
+		{"nogpu", false, ""}, // the CPU engine has no GPU to show
+		{"1", true, UnavailableEngine},
+	} {
+		path := filepath.Join(dir, c.mode+fmt.Sprint(c.cuda))
+		if err := os.WriteFile(path, []byte(fakeCUDA(c.mode)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if reason, known := runSelfTest(path, c.cuda); reason != c.want || !known {
+			t.Errorf("%s cuda=%v: %q, %v; want %q", c.mode, c.cuda, reason, known, c.want)
+		}
+	}
+	if err := unavailableError(UnavailableCUDA); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "CPU engine") {
 		t.Errorf("%v", err)
 	}
 }

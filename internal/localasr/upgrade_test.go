@@ -143,9 +143,10 @@ func TestInstallAgainReplacesProgramsThatDoNotStart(t *testing.T) {
 }
 
 // pinCPUAndCUDA serves a CPU archive whose whisper-cli starts and a CUDA one
-// whose -h exits with cudaExit, pins both (CUDA as windows' "/cuda" entry
+// that behaves as cuda says (ok: it starts and its GPU backend finds a
+// device; nogpu: it starts without one; 1: it does not start), pins both (CUDA as windows' "/cuda" entry
 // for this system), and sets what the computer has. It returns their URLs.
-func pinCPUAndCUDA(t *testing.T, cudaExit string, nvidia, vcRuntime bool) (cpu, cuda string) {
+func pinCPUAndCUDA(t *testing.T, cuda string, nvidia, vcRuntime bool) (cpuURL, cudaURL string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake programs are shell scripts")
@@ -162,7 +163,7 @@ func pinCPUAndCUDA(t *testing.T, cudaExit string, nvidia, vcRuntime bool) (cpu, 
 	}
 	files := map[string][]byte{
 		"/sidecars-2/cpu.zip":  archive("#!/bin/sh\necho cpu\n"),
-		"/sidecars-1/cuda.zip": archive("#!/bin/sh\nexit " + cudaExit + "\n"),
+		"/sidecars-1/cuda.zip": archive(fakeCUDA(cuda)),
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(files[r.URL.Path]) }))
 	t.Cleanup(srv.Close)
@@ -193,6 +194,18 @@ func pinCPUAndCUDA(t *testing.T, cudaExit string, nvidia, vcRuntime bool) (cpu, 
 	systemTools = func() sidecar.Tools { return sidecar.Tools{} }
 	t.Cleanup(func() { systemTools = tools })
 	return srv.URL + "/sidecars-2/cpu.zip", srv.URL + "/sidecars-1/cuda.zip"
+}
+
+// fakeCUDA is the CUDA whisper-cli: what ggml prints when it loads its
+// backends, before the arguments are read.
+func fakeCUDA(mode string) string {
+	switch mode {
+	case "ok":
+		return "#!/bin/sh\necho 'ggml_cuda_init: found 1 CUDA devices (Total VRAM: 8191 MiB):' >&2\necho usage >&2\n"
+	case "nogpu":
+		return "#!/bin/sh\necho 'load_backend: loaded CPU backend from ggml-cpu.dll' >&2\necho usage >&2\n"
+	}
+	return "#!/bin/sh\nexit " + mode + "\n"
 }
 
 // installedURL is the archive the programs in bin/ came from.
@@ -226,7 +239,7 @@ func TestInstallFallsBackFromCUDAThatDoesNotStart(t *testing.T) {
 
 // With the card and the runtime, a first install takes CUDA, and it stays.
 func TestInstallTakesCUDAThatStarts(t *testing.T) {
-	_, cuda := pinCPUAndCUDA(t, "0", true, true)
+	_, cuda := pinCPUAndCUDA(t, "ok", true, true)
 	e := engine(t, true)
 	if err := e.installAll(context.Background()); err != nil {
 		t.Fatalf("install: %v", err)
@@ -243,25 +256,26 @@ func TestInstallTakesCUDAThatStarts(t *testing.T) {
 func TestUpgradeAndCUDA(t *testing.T) {
 	for _, c := range []struct {
 		name              string
-		cudaExit          string
+		cuda              string
 		nvidia, vcRuntime bool
 		installed         string // cuda, or old-cpu
 		want              string // cuda or cpu
 	}{
-		{"working CUDA stays", "0", true, true, "cuda", "cuda"},
+		{"working CUDA stays", "ok", true, true, "cuda", "cuda"},
 		{"CUDA that does not start moves to CPU", "1", true, true, "cuda", "cpu"},
-		{"CUDA without the runtime moves to CPU", "0", true, false, "cuda", "cpu"},
-		{"old CPU moves to new CPU, not CUDA", "0", true, true, "old-cpu", "cpu"},
+		{"CUDA without its GPU backend moves to CPU", "nogpu", true, true, "cuda", "cpu"},
+		{"CUDA without the runtime moves to CPU", "ok", true, false, "cuda", "cpu"},
+		{"old CPU moves to new CPU, not CUDA", "ok", true, true, "old-cpu", "cpu"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			cpu, cuda := pinCPUAndCUDA(t, c.cudaExit, c.nvidia, c.vcRuntime)
+			cpu, cuda := pinCPUAndCUDA(t, c.cuda, c.nvidia, c.vcRuntime)
 			hits := modelServer(t)
 			e := engine(t, false)
 			switch c.installed {
 			case "cuda":
-				installedAs(t, e.data, cuda, "cuda", c.cudaExit)
+				installedAs(t, e.data, cuda, "cuda", fakeCUDA(c.cuda))
 			default:
-				installedAs(t, e.data, "https://github.com/BrOrlandi/whatsapp-mcp-local/releases/download/sidecars-1/transcription_windows_amd64.zip", "cpu", "1")
+				installedAs(t, e.data, "https://github.com/BrOrlandi/whatsapp-mcp-local/releases/download/sidecars-1/transcription_windows_amd64.zip", "cpu", "#!/bin/sh\nexit 1\n")
 			}
 			if e.UpgradeIfOutdated() {
 				if st := waitInstall(t, e); st.State != "done" {
@@ -283,18 +297,24 @@ func TestUpgradeAndCUDA(t *testing.T) {
 }
 
 // installedAs puts programs in bin/ as an install of url with this accel
-// left them (whisper-cli's -h exiting with exit), with a record of the
-// address only, as before 1.10 for sidecars-1, or as the CUDA one now is.
-func installedAs(t *testing.T, data, url, accel, exit string) {
+// left them, whisper-cli being the script whisper, with a record of the
+// address only, as before 1.10 for sidecars-1.
+func installedAs(t *testing.T, data, url, accel, whisper string) {
 	t.Helper()
-	installedFrom(t, data, url, exit)
-	path := filepath.Join(sidecar.Dir(data), "manifest.json")
-	raw, _ := os.ReadFile(path)
-	var rec map[string]any
-	_ = json.Unmarshal(raw, &rec)
-	rec["accel"] = accel
-	raw, _ = json.Marshal(rec)
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
+	dir := sidecar.Dir(data)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for name, body := range map[string]string{"whisper-cli": whisper, "ffmpeg": "#!/bin/sh\n", "ggml.dll": "old"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256([]byte(body))
+		files[name] = hex.EncodeToString(sum[:])
+	}
+	rec, _ := json.Marshal(map[string]any{"url": url, "accel": accel, "files": files, "installed_at": time.Now()})
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), rec, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

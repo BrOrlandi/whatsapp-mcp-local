@@ -287,6 +287,9 @@ func (e *Engine) installPrograms(ctx context.Context) error {
 	if ours {
 		accel = sidecar.InstalledAccel(e.data)
 	}
+	if failing && accel == "cuda" {
+		log.Printf("transcription: the CUDA engine installed here does not work (%s); switching to the CPU engine", s.Unavailable)
+	}
 	order := installOrder(sidecar.Candidates(), accel, func(p sidecar.Package) bool { return failing && sidecar.IsInstalled(e.data, p) })
 	if len(order) == 0 {
 		return errors.New(i18n.Tf("ainda não há transcrição local publicada para %s/%s", runtime.GOOS, runtime.GOARCH))
@@ -308,7 +311,7 @@ func (e *Engine) installPrograms(ctx context.Context) error {
 			return nil
 		}
 		if i+1 < len(order) {
-			log.Printf("transcription: the %s engine does not start here (%s); installing the %s one", pkg.Accel, s.Unavailable, order[i+1].Accel)
+			log.Printf("transcription: the %s engine does not work here (%s); switching to the %s engine", strings.ToUpper(pkg.Accel), s.Unavailable, strings.ToUpper(order[i+1].Accel))
 		}
 	}
 	return unavailableError(s.Unavailable)

@@ -7,10 +7,14 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/platform"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/sidecar"
 )
 
 // Why the engine is installed but cannot run here (Status.Unavailable).
@@ -23,7 +27,16 @@ const (
 	UnavailableWindowsRuntime = "windows-runtime"
 	// UnavailableEngine: the engine did not start for another reason.
 	UnavailableEngine = "engine-failed"
+	// UnavailableCUDA: the CUDA engine starts, but its GPU backend does not
+	// (ggml-cuda.dll missing, a driver too old for it, no device): it would
+	// run on the processor with the threads meant to feed a GPU. ggml loads
+	// the backends before reading the arguments, so whisper-cli -h already
+	// says whether CUDA came up ("ggml_cuda_init: found N CUDA devices").
+	UnavailableCUDA = "cuda-backend"
 )
+
+// cudaFound is what ggml prints when the CUDA backend found a device.
+var cudaFound = regexp.MustCompile(`ggml_cuda_init: found [1-9][0-9]* CUDA devices`)
 
 // ErrUnavailable means the engine is installed but cannot run on this
 // computer; errors.Is finds it in what Transcribe and the install return.
@@ -92,7 +105,10 @@ func (e *Engine) unavailable(whisper string) string {
 	if e.tested.fresh(key) {
 		return e.tested.reason
 	}
-	reason, known := runSelfTest(whisper)
+	// Only the CUDA package of ours is asked for its GPU: a whisper-cli on
+	// the PATH, or the CPU one, has none to show.
+	cuda := filepath.Dir(whisper) == sidecar.Dir(e.data) && sidecar.InstalledAccel(e.data) == "cuda"
+	reason, known := runSelfTest(whisper, cuda)
 	e.tested = selfTestResult{key: key, reason: reason, unknown: !known, at: time.Now()}
 	return reason
 }
@@ -122,9 +138,10 @@ func (e *Engine) markUnavailable(whisper, reason string) {
 	e.testMu.Unlock()
 }
 
-// runSelfTest runs the program with -h. known is false when the answer is
-// not certain (it took too long), and then reason is empty.
-func runSelfTest(whisper string) (reason string, known bool) {
+// runSelfTest runs the program with -h; with cuda, it must also say the CUDA
+// backend found a device. known is false when the answer is not certain (it
+// took too long), and then reason is empty.
+func runSelfTest(whisper string, cuda bool) (reason string, known bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), selfTestTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, whisper, "-h")
@@ -132,6 +149,10 @@ func runSelfTest(whisper string) (reason string, known bool) {
 	platform.Background(cmd)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
+		if cuda && !cudaFound.Match(out) {
+			log.Printf("transcription: the CUDA engine starts but its GPU backend does not (no \"ggml_cuda_init: found\" line): %s", cudaLines(out))
+			return UnavailableCUDA, true
+		}
 		return "", true
 	}
 	if ctx.Err() != nil {
@@ -139,7 +160,7 @@ func runSelfTest(whisper string) (reason string, known bool) {
 		return "", false
 	}
 	reason = UnavailableEngine
-	if missingRuntime(err) {
+	if missingRuntime(err) && !sidecar.HasVCRuntime() {
 		reason = UnavailableWindowsRuntime
 	}
 	log.Printf("transcription: the engine does not start on this computer (%s): %s", exitDetail(err), lastLines(string(out), 3))
@@ -165,7 +186,7 @@ func exitDetail(err error) string {
 	}
 	code := ee.ExitCode()
 	if isDLLNotFound(code) {
-		return "exit status 0xC0000135, a library is missing: the Microsoft Visual C++ runtime"
+		return dllNotFound(sidecar.HasVCRuntime())
 	}
 	if code > 255 || code < -1 {
 		return fmt.Sprintf("exit status 0x%08X", uint32(code))
@@ -188,5 +209,36 @@ func unavailableError(reason string) error {
 	if reason == UnavailableWindowsRuntime {
 		return fmt.Errorf("%w: the engine cannot start on this Windows (a library is missing: the Microsoft Visual C++ runtime, which the engine of sidecars-1 needed); install transcription again to fetch the current engine", ErrUnavailable)
 	}
+	if reason == UnavailableCUDA {
+		return fmt.Errorf("%w: the CUDA engine's GPU backend does not start here (a library or the NVIDIA driver); install transcription again to switch to the CPU engine", ErrUnavailable)
+	}
 	return fmt.Errorf("%w: the engine does not start here; install transcription again to fetch it anew", ErrUnavailable)
+}
+
+// cudaLines is what the engine said about its GPU backends, for the log.
+func cudaLines(out []byte) string {
+	var keep []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if l = strings.TrimSpace(l); strings.Contains(l, "cuda") || strings.Contains(l, "CUDA") || strings.Contains(l, "failed to load") || strings.Contains(l, "ggml_backend") {
+			keep = append(keep, l)
+		}
+	}
+	if len(keep) == 0 {
+		return "nothing about CUDA"
+	}
+	if len(keep) > 4 {
+		keep = keep[:4]
+	}
+	return strings.Join(keep, " | ")
+}
+
+// dllNotFound says how a program Windows stopped for a missing library
+// ended. Windows does not say which library: the Visual C++ runtime is named
+// only when it is not installed, and otherwise it is another one (a DLL of
+// the engine's own package, such as whisper.dll).
+func dllNotFound(runtimeInstalled bool) string {
+	if !runtimeInstalled {
+		return "exit status 0xC0000135, a library is missing (the Microsoft Visual C++ runtime is not installed)"
+	}
+	return "exit status 0xC0000135, a library the engine needs is missing"
 }

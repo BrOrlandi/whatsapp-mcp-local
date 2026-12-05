@@ -20,14 +20,14 @@ func TestSelfTestOnWindows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reason, known := runSelfTest(self); reason != "" || !known {
+	if reason, known := runSelfTest(self, false); reason != "" || !known {
 		t.Errorf("a program that starts: %q, %v", reason, known)
 	}
 	missing := filepath.Join(t.TempDir(), "whisper-cli.exe")
 	if err := os.WriteFile(missing, []byte("not a program"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if reason, known := runSelfTest(missing); reason == "" || !known {
+	if reason, known := runSelfTest(missing, false); reason == "" || !known {
 		t.Errorf("a file that is not a program: %q, %v", reason, known)
 	}
 }

@@ -221,6 +221,16 @@ CPU na hora. Ao atualizar, uma instalação CUDA que funciona continua CUDA, uma
 de CPU continua CPU (com o pacote novo), e uma CUDA que não abre (o runtime
 foi desinstalado) passa para o de CPU quando o app abre.
 
+O teste do motor CUDA vai além de ele abrir: o ggml carrega os backends antes
+de ler os argumentos, então o `whisper-cli -h` já diz se o CUDA subiu
+(`ggml_cuda_init: found N CUDA devices`). Sem essa linha (o `ggml-cuda.dll`
+faltando, um driver velho demais, nenhuma placa), o motor rodaria no
+processador com metade dos núcleos, os que alimentariam a GPU; o teste dá
+`unavailable: cuda-backend` e o app passa para o de CPU, que usa todos os
+núcleos menos um. Cada troca fica no log (`switching to the CPU engine`). Um
+0xC0000135 só culpa o runtime do Visual C++ quando ele não está instalado;
+com ele no lugar, falta outra biblioteca (um `whisper.dll`, por exemplo).
+
 O que fica, para um motor que não abre por outro motivo (um antivírus, um
 arquivo danificado):
 
