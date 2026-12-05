@@ -34,6 +34,13 @@ type Names struct {
 
 const namesTTL = 45 * time.Second
 
+// forget drops the names read so far, so the next lookup reads them again.
+func (n *Names) forget() {
+	n.mu.Lock()
+	n.loaded = time.Time{}
+	n.mu.Unlock()
+}
+
 func openNames(index *sql.DB, sessionPath string) *Names {
 	n := &Names{index: index}
 	if sessionPath != "" {

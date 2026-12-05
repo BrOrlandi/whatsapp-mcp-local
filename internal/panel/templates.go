@@ -95,8 +95,33 @@ const pageSource = `
 {{if .ServerMode}}<a href="/conexoes"{{if eq .Active "conexoes"}} aria-current="page"{{end}}>{{icon "plug"}}<span>{{t "Conexões"}}</span></a>{{end}}
 </nav>
 {{template "portbanner" .}}
+{{template "othernumber" .}}
 {{with .Error}}<p class="alert" role="alert">{{.}}</p>{{end}}
 {{end}}
+
+{{/* Another number was paired: the conversations stored are the previous
+one's, and nothing new is stored until the person chooses what happens to
+them. Every page asks; the dialog keeps them (the safe choice) or deletes
+them, red and confirmed. Closing it leaves the question, and this notice. */}}
+{{define "othernumber"}}{{with .OtherNumber}}<div class="note note--accent" role="status" id="outro-numero">
+<p style="margin:0"><strong>{{t "Outro número foi conectado."}}</strong> {{tf "As conversas guardadas são do número %s. Escolha o que fazer com elas para voltar a receber mensagens." .Previous}}</p>
+<div class="actions" style="margin-top:10px"><a class="btn btn--ghost btn--small" href="#numero-trocado">{{t "Escolher"}}</a></div>
+</div>
+<div class="overlay" id="numero-trocado" role="dialog" aria-modal="true" aria-labelledby="numero-trocado-titulo" data-modal>
+<div class="dialog">
+<div class="dialog__head"><h2 id="numero-trocado-titulo">{{t "O que fazer com as conversas do número anterior?"}}</h2><a class="dialog__close" href="#outro-numero" aria-label="{{t "Fechar"}}">&times;</a></div>
+<div class="dialog__body stack">
+<p>{{if $.ServerMode}}{{tf "Este servidor agora está conectado ao número %s. As conversas guardadas nele são do número %s." .Current .Previous}}{{else}}{{tf "Este computador agora está conectado ao número %s. As conversas guardadas nele são do número %s." .Current .Previous}}{{end}}</p>
+<p class="muted">{{t "Se mantiver, as conversas dos dois números ficam juntas, e a sua ferramenta de IA vê todas. Até você escolher, nada novo é guardado nem enviado."}}</p>
+<form id="numero-manter" method="post" action="/whatsapp/historico/manter"><input type="hidden" name="back" value="{{$.Here}}"></form>
+<form id="numero-apagar" method="post" action="/whatsapp/historico/apagar" data-busy="{{t "Apagando…"}}"><input type="hidden" name="back" value="{{$.Here}}"></form>
+<div class="dialog__actions"><button class="btn btn--danger" type="submit" form="numero-apagar" data-confirm="#numero-apagar-confirmar">{{t "Apagar as conversas"}}</button><span class="actions actions--end"><a class="btn btn--quiet" href="#outro-numero">{{t "Agora não"}}</a><button class="btn" type="submit" form="numero-manter">{{t "Manter as conversas"}}</button></span></div>
+<div class="confirm" role="group" aria-labelledby="numero-apagar-confirmar-titulo" id="numero-apagar-confirmar" hidden>
+<p class="confirm__title" id="numero-apagar-confirmar-titulo">{{tf "Apagar as conversas do número %s?" .Previous}}</p>
+<p class="confirm__text">{{t "As mensagens, as transcrições, as conversas marcadas como resolvidas ou adiadas e as mídias baixadas são apagadas. As configurações, os webhooks e as conexões das suas ferramentas continuam. Não tem volta; o WhatsApp no celular não perde nada."}}</p>
+<span class="actions actions--end"><button class="btn btn--quiet" type="button" data-confirm-no>{{t "Não apagar"}}</button><button class="btn btn--danger" type="submit" form="numero-apagar">{{t "Apagar mesmo"}}</button></span>
+</div>
+</div></div></div>{{end}}{{end}}
 
 {{/* The MCP's port taken by another program: WhatsApp keeps running, and the
 way out is one click away. */}}
@@ -517,6 +542,7 @@ for, and disconnecting, red, on its own, asking once more before it acts
 <div class="wizard-shell"{{if eq .Step 2}} style="max-width:620px"{{end}}>
 {{template "langpick" .}}
 {{template "portbanner" .}}
+{{template "othernumber" .}}
 <ol class="wizard" aria-label="{{t "Etapas da instalação"}}" style="max-width:520px;margin-left:auto;margin-right:auto">
 {{range .Steps}}<li class="wizard__step wizard__step--{{.State}}"{{if eq .State "now"}} aria-current="step"{{end}}>
 <span class="wizard__n" aria-hidden="true">{{if eq .State "done"}}✓{{else}}{{.Number}}{{end}}</span><span class="wizard__label">{{t .Label}}</span></li>{{end}}

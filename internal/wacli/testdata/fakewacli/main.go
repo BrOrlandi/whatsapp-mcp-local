@@ -9,7 +9,8 @@
 // line, sync's included. SESSION_REVOKED with a device row in session.db, or
 // REJECT_ALWAYS, makes auth report a logout on connect, before any code.
 // session.db-journal makes a read-only auth status fail until a writable one
-// runs, LEAVE_JOURNAL makes auth leave one after the link.
+// runs, LEAVE_JOURNAL makes auth leave one after the link. PHONE is the
+// number auth status reports; PAIR_AS makes auth link that number.
 package main
 
 import (
@@ -72,7 +73,11 @@ func main() {
 				_ = os.Remove(filepath.Join(store, "session.db-journal"))
 			}
 		}
-		reply(map[string]any{"authenticated": exists("AUTHED"), "phone": "5511912345678"})
+		phone := "5511912345678"
+		if raw, err := os.ReadFile(filepath.Join(store, "PHONE")); err == nil {
+			phone = strings.TrimSpace(string(raw))
+		}
+		reply(map[string]any{"authenticated": exists("AUTHED"), "phone": phone})
 	case "auth --events":
 		auth(args)
 	case "auth logout":
@@ -216,6 +221,11 @@ func auth(args []string) {
 	}
 	_ = os.WriteFile(filepath.Join(store, "AUTHED"), nil, 0o600)
 	_ = os.Remove(filepath.Join(store, "SESSION_REVOKED"))
+	if raw, err := os.ReadFile(filepath.Join(store, "PAIR_AS")); err == nil {
+		// The phone links this number: the device saved in the session is
+		// its own, as whatsmeow saves it on PairSuccess.
+		saveDevice(strings.TrimSpace(string(raw)))
+	}
 	event("connected", nil)
 	if exists("LEAVE_JOURNAL") {
 		// Stopped in the middle of saving what came after the link.
@@ -271,4 +281,24 @@ func syncFollow() {
 	closeDelegate()
 	unlock(lock)
 	lock.Close()
+}
+
+// saveDevice makes the session hold one device of phone, and auth status
+// report that number.
+func saveDevice(phone string) {
+	db, err := sql.Open("sqlite", filepath.Join(store, "session.db"))
+	if err != nil {
+		fail(err.Error())
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`CREATE TABLE IF NOT EXISTS whatsmeow_device (jid TEXT PRIMARY KEY, registration_id INTEGER)`,
+		`DELETE FROM whatsmeow_device`,
+		`INSERT INTO whatsmeow_device VALUES ('` + phone + `:7@s.whatsapp.net', 42)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			fail(err.Error())
+		}
+	}
+	_ = os.WriteFile(filepath.Join(store, "PHONE"), []byte(phone), 0o600)
 }

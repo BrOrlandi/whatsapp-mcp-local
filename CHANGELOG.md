@@ -49,6 +49,12 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   no Windows, logo depois de escanear), o painel podia ficar mostrando um erro,
   sem sincronizar, até alguém mexer nos arquivos. Agora ele termina sozinho o
   que ficou pela metade e conecta.
+- **Conectar outro número não mistura mais as conversas.** Se você conectar
+  um WhatsApp de outro número no lugar do anterior, o painel avisa e pergunta
+  o que fazer com as conversas do número anterior: manter ou apagar. Até você
+  escolher, nada novo é guardado nem enviado, e nada é apagado sem a sua
+  confirmação. Conectar de novo o mesmo número (num celular novo, por exemplo)
+  não pergunta nada.
 - **Fechar o app com o QR code na tela não demora mais 30 segundos.** Encerrar
   o app durante uma conexão (com o QR code ou o código na tela, ou logo depois
   de escanear) deixava ele aberto por meio minuto antes de fechar; agora fecha

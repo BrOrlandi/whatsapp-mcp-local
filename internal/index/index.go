@@ -39,6 +39,19 @@ func Open(path string) (*Index, error) {
 
 func (x *Index) Close() error { return x.db.Close() }
 
+// LetGo closes every connection to wacli.db that is not in use, and keeps
+// closing each one as it is released, so the file can be deleted (Windows
+// cannot delete an open file; elsewhere an open one keeps being read after it
+// is gone). The returned function goes back to normal and forgets the names
+// read from it; the next query opens the file anew.
+func (x *Index) LetGo() (resume func()) {
+	x.db.SetMaxIdleConns(0)
+	return func() {
+		x.db.SetMaxIdleConns(2)
+		x.Names.forget()
+	}
+}
+
 // ErrNotFound means no stored message has that id.
 var ErrNotFound = errors.New("no indexed message has that id")
 
@@ -91,6 +104,14 @@ type Coverage struct {
 	Chats    int64      `json:"chats"`
 	Oldest   *time.Time `json:"history_since,omitempty"`
 	Newest   *time.Time `json:"newest_message,omitempty"`
+}
+
+// HasMessages reports whether the store holds any message at all; a store
+// not made yet holds none.
+func (x *Index) HasMessages(ctx context.Context) bool {
+	var any bool
+	err := x.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages)`).Scan(&any)
+	return err == nil && any
 }
 
 func (x *Index) Coverage(ctx context.Context) (Coverage, error) {

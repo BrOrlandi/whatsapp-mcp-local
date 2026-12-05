@@ -46,7 +46,7 @@ func TestJournalRecoveryRunsOncePerOccurrence(t *testing.T) {
 	}
 	s := NewSupervisor(cli, nil)
 	for range 3 {
-		if _, err := s.paired(t.Context()); err == nil || !strings.Contains(err.Error(), "readonly database") {
+		if _, _, err := s.paired(t.Context()); err == nil || !strings.Contains(err.Error(), "readonly database") {
 			t.Fatalf("a stuck journal must still be reported, got %v", err)
 		}
 	}
@@ -59,13 +59,13 @@ func TestJournalRecoveryRunsOncePerOccurrence(t *testing.T) {
 	if err := os.Remove(filepath.Join(store, "session.db-journal")); err != nil {
 		t.Fatal(err)
 	}
-	if paired, err := s.paired(t.Context()); err != nil || !paired {
+	if paired, _, err := s.paired(t.Context()); err != nil || !paired {
 		t.Fatalf("clean store: %t, %v", paired, err)
 	}
 	if err := os.WriteFile(filepath.Join(store, "session.db-journal"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if paired, err := s.paired(t.Context()); err != nil || !paired {
+	if paired, _, err := s.paired(t.Context()); err != nil || !paired {
 		t.Fatalf("a new interrupted write: %t, %v", paired, err)
 	}
 	if n := rollbacks(t, store); n != 2 {

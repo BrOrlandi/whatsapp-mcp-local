@@ -25,6 +25,11 @@ type deviceRegistration struct {
 func (s *Supervisor) pairDevice(ctx context.Context, gen int, phone string) error {
 	store := s.cli.StoreDir
 	device, lookupErr := pairingDevice(ctx, store)
+	// A device left from before tells whose the stored history is, on an
+	// install that never recorded it.
+	if g := s.historyGuard(); g != nil && device.jid != "" {
+		g.Adopt(ctx, phoneOf(device.jid))
+	}
 	if err := s.runAuth(ctx, gen, phone); !errors.Is(err, errDeviceRevoked) {
 		return err
 	}

@@ -168,9 +168,17 @@ func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
 	var connected atomic.Bool
 	var handover *time.Timer
 	onConnected := func() {
-		if !connected.Swap(true) {
-			handover = time.AfterFunc(HandoverAfter, interrupt)
+		if connected.Swap(true) {
+			return
 		}
+		// Another number than the stored history's: stop at once, before
+		// its history is written among the other one's.
+		if s.otherNumberNow(ctx) {
+			s.note("history_other_number", nil)
+			interrupt()
+			return
+		}
+		handover = time.AfterFunc(HandoverAfter, interrupt)
 	}
 	lastLine, rejected := s.readPairingEvents(gen, stderr, onConnected)
 	err = cmd.Wait()
@@ -315,4 +323,20 @@ func (s *Supervisor) Account(ctx context.Context) (Account, error) {
 	var a Account
 	err := s.cli.Decode(ctx, &a, "--read-only", "auth", "status")
 	return a, err
+}
+
+// otherNumberNow reads the number a pairing has just linked, from the device
+// it saved, and asks the history guard whether the stored history is another
+// number's. Not knowing is not another number: sync checks again before it
+// starts.
+func (s *Supervisor) otherNumberNow(ctx context.Context) bool {
+	g := s.historyGuard()
+	if g == nil {
+		return false
+	}
+	d, err := pairingDevice(ctx, s.cli.StoreDir)
+	if err != nil || phoneOf(d.jid) == "" {
+		return false
+	}
+	return g.Check(ctx, phoneOf(d.jid))
 }

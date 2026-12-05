@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/account"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/history"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/index"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localasr"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/mcp"
@@ -37,6 +38,8 @@ type Account struct {
 	st     *state.State
 	sup    *wacli.Supervisor
 	server *mcp.Server
+	// history knows whose the stored conversations are (internal/history).
+	history *history.Guard
 
 	hooks      *webhook.Manager
 	relay      *webhook.Relay
@@ -78,6 +81,8 @@ func (d *Daemon) startAccount(ctx context.Context, spec AccountSpec, asr *locala
 	ctx, a.cancel = context.WithCancel(ctx)
 	a.sup = wacli.NewSupervisor(a.cli, logger)
 	a.sup.SetDiag(d.diag)
+	a.history = &history.Guard{State: a.st, Index: a.idx, Supervisor: a.sup, StoreDir: spec.StoreDir, DataDir: spec.DataDir, Logger: logger}
+	a.sup.SetHistoryGuard(a.history)
 	a.startWebhooks(ctx, d.cfg.WacliBin)
 	go func() {
 		a.sup.Run(ctx)

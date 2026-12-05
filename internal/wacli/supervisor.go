@@ -68,6 +68,9 @@ type Supervisor struct {
 	// stopping is set as soon as Run's context ends: sync will not be
 	// launched again, so startSync must not wait for it.
 	stopping atomic.Bool
+
+	// guard knows whose the stored history is (history.go).
+	guard HistoryGuard
 }
 
 // HistoryProgress is the history the phone has been sending to the running
@@ -219,7 +222,8 @@ func (s *Supervisor) Run(ctx context.Context) {
 			continue
 		}
 
-		if paired, err := s.paired(ctx); err != nil || !paired {
+		paired, phone, err := s.paired(ctx)
+		if err != nil || !paired {
 			if err != nil {
 				s.setState("error", err.Error())
 			} else {
@@ -228,9 +232,16 @@ func (s *Supervisor) Run(ctx context.Context) {
 			s.waitWake(ctx, 15*time.Second)
 			continue
 		}
+		// Another number's history in the store: nothing is stored until the
+		// person chooses, in the panel, what happens to it.
+		if s.heldForHistory(ctx, phone) {
+			s.setState("held", "")
+			s.waitWake(ctx, time.Minute)
+			continue
+		}
 
 		started := time.Now()
-		err := s.runOnce(ctx)
+		err = s.runOnce(ctx)
 		s.mu.Lock()
 		wanted, reason := s.want, s.pausedFor
 		s.mu.Unlock()
@@ -291,9 +302,10 @@ func (s *Supervisor) nudge() {
 	}
 }
 
-func (s *Supervisor) paired(ctx context.Context) (bool, error) {
+func (s *Supervisor) paired(ctx context.Context) (bool, string, error) {
 	var status struct {
-		Authenticated bool `json:"authenticated"`
+		Authenticated bool   `json:"authenticated"`
+		Phone         string `json:"phone"`
 	}
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -308,10 +320,10 @@ func (s *Supervisor) paired(ctx context.Context) (bool, error) {
 		s.ops.Unlock()
 	}
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	s.journalTried.Store(false)
-	return status.Authenticated, nil
+	return status.Authenticated, status.Phone, nil
 }
 
 // runOnce starts sync and blocks until it exits.
@@ -535,6 +547,9 @@ func (s *Supervisor) startSync() {
 // When sync is up it waits for its delegate socket, so a send issued seconds
 // after a restart does not fail on the lock.
 func (s *Supervisor) Delegated(ctx context.Context, fn func(context.Context) error) error {
+	if s.historyOpen(ctx) {
+		return ErrHistoryQuestion
+	}
 	s.ops.RLock()
 	defer s.ops.RUnlock()
 	s.awaitDelegate(ctx)
@@ -563,6 +578,9 @@ func (s *Supervisor) awaitDelegate(ctx context.Context) {
 // Exclusive stops sync, runs an operation that needs the store lock, and
 // starts sync again whatever the outcome.
 func (s *Supervisor) Exclusive(ctx context.Context, reason string, fn func(context.Context) error) error {
+	if !exemptFromHistory(reason) && s.historyOpen(ctx) {
+		return ErrHistoryQuestion
+	}
 	waited := time.Now()
 	s.ops.Lock()
 	defer s.ops.Unlock()

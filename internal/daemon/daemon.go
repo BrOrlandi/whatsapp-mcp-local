@@ -162,7 +162,7 @@ func Start(cfg Config) (*Daemon, error) {
 	}
 	d.primary, d.accounts = primary, []*Account{primary}
 
-	d.panel = &panel.Panel{Server: primary.server, Supervisor: primary.sup, Index: primary.idx, State: primary.st, Token: cfg.Token,
+	d.panel = &panel.Panel{Server: primary.server, Supervisor: primary.sup, Index: primary.idx, State: primary.st, History: primary.history, Token: cfg.Token,
 		Endpoint: d.MCPURL, Desktop: cfg.Desktop, LogPath: cfg.LogPath, MCPProblem: d.PortProblem, DataDir: cfg.DataDir, Diag: d.diag}
 	if cfg.Public != nil {
 		d.panel.PublicURL = cfg.Public.Origin
