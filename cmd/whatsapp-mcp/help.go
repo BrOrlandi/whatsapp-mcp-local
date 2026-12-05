@@ -196,7 +196,11 @@ posted: http://127.0.0.1:47821/webhooks/documentacao (with your port).
 
   list            the webhooks, with their id, state and deliveries (default)
   add <url>       create one; it prints the secret once, keep it
-    --events        which events to post: message, reaction, receipt, online
+    --events        which events to post: message, reaction, receipt, poll_vote,
+                    online
+                    (poll_vote: a vote in a poll, with the tally; its
+                    selected is the choice, [] when the vote was taken back,
+                    null when the vote could not be read)
                     (online: WhatsApp is back on this computer, after it
                     started, woke up or came back online)
                     (default: message)

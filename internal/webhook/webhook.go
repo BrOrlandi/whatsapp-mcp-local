@@ -347,6 +347,19 @@ func (m *Manager) duplicate(ev Event) bool {
 	return false
 }
 
+// Subscribed says whether an enabled webhook receives this kind of event, so
+// work done only for it (reading a poll for poll_vote) is skipped otherwise.
+func (m *Manager) Subscribed(kind string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, w := range m.workers {
+		if slices.Contains(w.hook.Events, kind) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Manager) wants(ctx context.Context, h state.Webhook, ev Event) bool {
 	if !slices.Contains(h.Events, ev.Kind) {
 		return false

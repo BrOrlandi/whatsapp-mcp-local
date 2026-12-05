@@ -18,7 +18,9 @@ type PollVote struct {
 	VoterJID  string `json:"voter_jid"`
 	VoterName string `json:"voter_name,omitempty"`
 	FromMe    bool   `json:"from_me"`
-	// Selected is what the voter picked now; empty when they took the vote back.
+	// Selected is what the voter picked now; empty when they took the vote
+	// back, null when the vote could not be read (the poll is not in the
+	// store, or the vote was not stored within the wait).
 	Selected []string  `json:"selected"`
 	VotedAt  time.Time `json:"voted_at"`
 	// The poll and its tally after this vote. They are missing when the poll
@@ -99,9 +101,10 @@ func (r *Relay) pollVote(p wacliPayload, chatName, voterName string) {
 		}
 	}
 	v := &PollVote{PollID: p.PollVote.PollMessageID, ChatJID: chat, ChatName: chatName, Group: strings.HasSuffix(chat, "@g.us"),
-		VoterJID: p.SenderJID, VoterName: voterName, FromMe: p.FromMe, Selected: []string{}, VotedAt: at}
+		VoterJID: p.SenderJID, VoterName: voterName, FromMe: p.FromMe, VotedAt: at}
 	if voter != nil && !voter.VotedAt.Before(at.Truncate(time.Second)) {
-		v.Selected = append(v.Selected, voter.Selected...)
+		// wacli keeps a vote taken back as the voter's row with nothing selected.
+		v.Selected = append([]string{}, voter.Selected...)
 		if voter.Name != "" && v.VoterName == "" {
 			v.VoterName = voter.Name
 		}

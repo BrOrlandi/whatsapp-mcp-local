@@ -20,6 +20,13 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   formato (um Ogg com FLAC ou Vorbis, um MP3) é recusado com uma mensagem
   clara, também no `dry_run` de um arquivo deste computador. Obrigado,
   @eltimrj (#16).
+- **Aviso de voto em enquete.** Um webhook pode receber `poll_vote`: alguém
+  votou numa enquete, trocou o voto ou tirou, com o que a pessoa escolheu e o
+  placar completo, como o `get_poll_results` lê. O campo `selected` traz a
+  escolha, vem vazio quando a pessoa tirou o voto e `null` quando não deu para
+  ler o voto. Marque *Alguém votar numa enquete* ao adicionar ou editar o
+  webhook (ou `--events poll_vote` no terminal); quem não marcar não recebe
+  nada novo. Obrigado, @marcus-06 (#17).
 
 ### Mudado
 

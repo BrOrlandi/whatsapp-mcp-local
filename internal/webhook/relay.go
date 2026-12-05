@@ -182,7 +182,9 @@ func (r *Relay) event(ctx context.Context, body []byte) (Event, error) {
 	} else if p.PollVote != nil && p.PollVote.PollMessageID != "" {
 		// The choice is still encrypted here: read it from the store once
 		// sync has it, and send poll_vote then.
-		go r.pollVote(p, m.ChatName, m.SenderName)
+		if r.polls != nil && r.m.Subscribed("poll_vote") {
+			go r.pollVote(p, m.ChatName, m.SenderName)
+		}
 		return ev, errSkip
 	} else if m.Text == "" && m.Media == nil && m.Location == nil && m.Poll == nil && !m.Revoked {
 		return ev, errSkip // a protocol message, a call: nothing to read

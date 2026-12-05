@@ -23,9 +23,14 @@ const (
 
 func pollRelay(t *testing.T, read PollReader) (*Relay, *receiver) {
 	t.Helper()
+	return pollRelayFor(t, read, "message", "poll_vote")
+}
+
+func pollRelayFor(t *testing.T, read PollReader, events ...string) (*Relay, *receiver) {
+	t.Helper()
 	m, _ := manager(t)
 	r := newReceiver(t, func(int32) int { return http.StatusOK })
-	_, secret, _ := m.Create(context.Background(), Settings{URL: ptr(r.srv.URL), Events: ptr([]string{"message", "poll_vote"})})
+	_, secret, _ := m.Create(context.Background(), Settings{URL: ptr(r.srv.URL), Events: ptr(events)})
 	r.secret = secret
 	relay, err := NewRelay(m, names{})
 	if err != nil {
@@ -98,9 +103,28 @@ func TestPollVoteWaitsForTheStoredVote(t *testing.T) {
 	}
 }
 
-// A vote taken back leaves the person out of the poll: after the reads, the
-// event says so with an empty selected.
+// A vote taken back stays in the poll as the voter's row with nothing
+// selected (wacli keeps it so an older replay cannot undo it): the event says
+// so with an empty selected.
 func TestPollVoteTakenBack(t *testing.T) {
+	var reads atomic.Int32
+	_, r := pollRelay(t, func(context.Context, string, string) (Poll, error) {
+		reads.Add(1)
+		return poll(PollVoter{JID: pollVoter, Name: "Maria", Selected: []string{}, VotedAt: voteAt}), nil
+	})
+	waitFor(t, "the poll_vote", func() bool { return len(r.events()) >= 1 })
+	v := r.events()[0].PollVote
+	if v == nil || v.Selected == nil || len(v.Selected) != 0 || v.Question != "Churrasco?" {
+		t.Errorf("vote taken back: %+v", v)
+	}
+	if n := reads.Load(); n != 1 {
+		t.Errorf("read the poll %d times, want 1", n)
+	}
+}
+
+// A vote that never shows up in the store (it could not be decrypted, or sync
+// took too long) is not a vote taken back: selected is null, not empty.
+func TestPollVoteNotStored(t *testing.T) {
 	var reads atomic.Int32
 	_, r := pollRelay(t, func(context.Context, string, string) (Poll, error) {
 		reads.Add(1)
@@ -108,8 +132,8 @@ func TestPollVoteTakenBack(t *testing.T) {
 	})
 	waitFor(t, "the poll_vote", func() bool { return len(r.events()) >= 1 })
 	v := r.events()[0].PollVote
-	if v == nil || v.Selected == nil || len(v.Selected) != 0 || v.Question != "Churrasco?" {
-		t.Errorf("vote taken back: %+v", v)
+	if v == nil || v.Selected != nil || v.Question != "Churrasco?" {
+		t.Errorf("vote not stored: %+v", v)
 	}
 	if n := reads.Load(); n != int32(len(pollVoteWaits)) {
 		t.Errorf("read the poll %d times, want every wait (%d)", n, len(pollVoteWaits))
@@ -123,7 +147,7 @@ func TestPollVoteWithoutThePoll(t *testing.T) {
 	})
 	waitFor(t, "the poll_vote", func() bool { return len(r.events()) >= 1 })
 	v := r.events()[0].PollVote
-	if v == nil || v.PollID != "P1" || v.VoterJID != pollVoter || v.Tally != nil || v.Voters != nil || len(v.Selected) != 0 {
+	if v == nil || v.PollID != "P1" || v.VoterJID != pollVoter || v.Tally != nil || v.Voters != nil || v.Selected != nil {
 		t.Errorf("vote without the poll: %+v", v)
 	}
 }
@@ -135,5 +159,22 @@ func TestPollVoteOffWithoutAReader(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if evs := r.events(); len(evs) != 0 {
 		t.Errorf("delivered %+v", evs)
+	}
+}
+
+// poll_vote is opt-in: a webhook that did not ask for it gets nothing, and the
+// poll is not even read.
+func TestPollVoteOnlyForWebhooksThatAskForIt(t *testing.T) {
+	var reads atomic.Int32
+	_, r := pollRelayFor(t, func(context.Context, string, string) (Poll, error) {
+		reads.Add(1)
+		return poll(PollVoter{JID: pollVoter, Selected: []string{"Sim"}, VotedAt: voteAt}), nil
+	}, "message", "reaction", "receipt", "online")
+	time.Sleep(100 * time.Millisecond)
+	if evs := r.events(); len(evs) != 0 {
+		t.Errorf("delivered %+v", evs)
+	}
+	if n := reads.Load(); n != 0 {
+		t.Errorf("read the poll %d times for a webhook that does not want votes", n)
 	}
 }

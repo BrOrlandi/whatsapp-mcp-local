@@ -258,7 +258,7 @@ func definitions() []any {
 		},
 		map[string]any{
 			"name":        "get_poll_results",
-			"description": "Read the tally of a poll, option by option, with who voted for each where WhatsApp reveals it.",
+			"description": "Read the tally of a poll, option by option, with who voted for each where WhatsApp reveals it. Each voter's selected is their current choice; an empty selected means they took their vote back. A vote that could not be read is not listed.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"message_id": stringSchema("Message id of the poll, as returned by send_poll or the reading tools."),
 				"chat_jid":   stringSchema("Optional conversation of the poll."),

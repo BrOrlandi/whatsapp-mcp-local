@@ -108,12 +108,20 @@ func webhookExamples(server bool) []webhookExampleGroup {
 				JSON: exampleJSON(webhook.Event{Kind: "receipt", ID: "d73abf8e065c1924", At: sent, Account: number, Receipt: &webhook.Receipt{ChatJID: maria, SenderJID: maria,
 					MessageIDs: []string{"3EB0B1C2D3E4F5A6B7C8", "3EB0B1C2D3E4F5A6B7C9"}, Type: "read", Timestamp: at}})},
 		}},
-		{ID: "poll_vote", Title: i18n.T("Votos em enquetes (poll_vote)"), Intro: i18n.T("Alguém votou numa enquete, trocou o voto ou tirou. Vem com o que a pessoa escolheu e o placar completo depois do voto, como get_poll_results lê."), Examples: []webhookExample{
-			{ID: "voto", Title: i18n.T("Voto"), Note: i18n.T("poll_id é o id da mensagem da enquete. selected vazio quer dizer que a pessoa tirou o voto. question, options, tally e voters ficam de fora quando a enquete não está neste computador (foi mandada antes de conectar)."),
+		{ID: "poll_vote", Title: i18n.T("Votos em enquetes (poll_vote)"), Intro: i18n.T("Alguém votou numa enquete, trocou o voto ou tirou. Vem com o que a pessoa escolheu e o placar completo depois do voto, como get_poll_results lê. O campo selected diz o que aconteceu: a escolha da pessoa, vazio ([]) quando ela tirou o voto, ou null quando não deu para ler o voto."), Examples: []webhookExample{
+			{ID: "voto", Title: i18n.T("Voto"), Note: i18n.T("poll_id é o id da mensagem da enquete. selected traz o que a pessoa escolheu agora; tally e voters, o placar já com este voto."),
 				JSON: exampleJSON(webhook.Event{Kind: "poll_vote", ID: "a1c2e3f405b6d7e8", At: sent, Account: number, PollVote: &webhook.PollVote{PollID: "3EB0A2B3C4D5E6F7A8B9",
 					ChatJID: "120363000000000001@g.us", ChatName: "Família", Group: true, VoterJID: maria, VoterName: "Maria Silva", Selected: []string{"Sim"}, VotedAt: at,
 					Question: "Churrasco no sábado?", Options: []string{"Sim", "Não", "Talvez"}, Tally: map[string]int{"Sim": 2, "Não": 0, "Talvez": 1},
 					Voters: []webhook.PollVoter{{JID: maria, Name: "Maria Silva", Selected: []string{"Sim"}, VotedAt: at}, {JID: "5511912345678@s.whatsapp.net", Name: "João", Selected: []string{"Sim"}, VotedAt: at.Add(-time.Minute)}, {JID: "5511923456789@s.whatsapp.net", Name: "Ana", Selected: []string{"Talvez"}, VotedAt: at.Add(-2 * time.Minute)}}}})},
+			{ID: "voto-retirado", Title: i18n.T("Voto retirado"), Note: i18n.T("selected vazio ([]) quer dizer que a pessoa tirou o voto. Ela continua em voters, com selected vazio, e sai da contagem em tally."),
+				JSON: exampleJSON(webhook.Event{Kind: "poll_vote", ID: "b2d3f4a516c7e8f9", At: sent, Account: number, PollVote: &webhook.PollVote{PollID: "3EB0A2B3C4D5E6F7A8B9",
+					ChatJID: "120363000000000001@g.us", ChatName: "Família", Group: true, VoterJID: maria, VoterName: "Maria Silva", Selected: []string{}, VotedAt: at,
+					Question: "Churrasco no sábado?", Options: []string{"Sim", "Não", "Talvez"}, Tally: map[string]int{"Sim": 1, "Não": 0, "Talvez": 1},
+					Voters: []webhook.PollVoter{{JID: maria, Name: "Maria Silva", Selected: []string{}, VotedAt: at}, {JID: "5511912345678@s.whatsapp.net", Name: "João", Selected: []string{"Sim"}, VotedAt: at.Add(-time.Minute)}, {JID: "5511923456789@s.whatsapp.net", Name: "Ana", Selected: []string{"Talvez"}, VotedAt: at.Add(-2 * time.Minute)}}}})},
+			{ID: "voto-nao-lido", Title: i18n.T("Voto que não deu para ler"), Note: i18n.T("selected null quer dizer que não deu para ler o voto: a enquete não está neste computador (foi mandada antes de conectar) ou o voto não foi gravado a tempo. Sem a enquete, question, options, tally e voters ficam de fora. Para saber o voto depois, use get_poll_results."),
+				JSON: exampleJSON(webhook.Event{Kind: "poll_vote", ID: "c3e4a5b627d8f9a0", At: sent, Account: number, PollVote: &webhook.PollVote{PollID: "3EB0C1D2E3F4A5B6C7D8",
+					ChatJID: "120363000000000001@g.us", ChatName: "Família", Group: true, VoterJID: maria, VoterName: "Maria Silva", VotedAt: at}})},
 		}},
 		{ID: "online", Title: i18n.T("De volta on-line (online)"), Intro: onlineIntro, Examples: []webhookExample{
 			{ID: "acordou", Title: i18n.T("O computador acordou"), Note: i18n.T("Para rodar uma tarefa da sua ferramenta de IA nessa hora, o programa que recebe pode chamá-la, por exemplo com claude -p, e responder na hora sem esperar ela terminar. Os despertares curtos do macOS (Power Nap) também podem mandar woke: guarde um intervalo mínimo entre uma tarefa e outra."),
@@ -212,7 +220,7 @@ function assinaturaValida(corpo, cabecalho, chave) {
 <ul class="rows">
 <li class="row"><span class="row__main"><span class="row__title mono">poll_id · chat_jid · chat_name · group</span><span class="row__meta">{{t "A enquete (o id da mensagem dela) e a conversa."}}</span></span></li>
 <li class="row"><span class="row__main"><span class="row__title mono">voter_jid · voter_name · from_me</span><span class="row__meta">{{t "Quem votou. from_me é true quando foi a própria conta."}}</span></span></li>
-<li class="row"><span class="row__main"><span class="row__title mono">selected · voted_at</span><span class="row__meta">{{t "O que a pessoa escolheu agora (vazio quando tirou o voto) e quando."}}</span></span></li>
+<li class="row"><span class="row__main"><span class="row__title mono">selected · voted_at</span><span class="row__meta">{{t "O que a pessoa escolheu agora (vazio quando tirou o voto; null quando não deu para ler o voto) e quando."}}</span></span></li>
 <li class="row"><span class="row__main"><span class="row__title mono">question · options · tally · voters</span><span class="row__meta">{{t "A enquete e o placar depois deste voto: os votos por opção e o voto atual de cada pessoa."}}</span></span></li>
 </ul>
 <h3 class="card__sub">online</h3>

@@ -171,7 +171,10 @@ Uma mensagem com mídia traz `media` (`type`, `mime_type`, `filename`, `bytes`,
 `caption`), sem o arquivo: se precisar dele, o script pede pelo MCP
 (`download_media`, que o devolve do jeito que chegou). Uma reação traz
 `reaction` (`to`, `emoji`; vazio quando foi removida); uma confirmação, `receipt` (`message_ids`, `type`:
-`delivered`, `read` ou `played`). Só chegam mensagens novas: o histórico que o
+`delivered`, `read` ou `played`); um voto em enquete, `poll_vote` (`poll_id`,
+`chat_jid`, `voter_jid`, `selected`: vazio quando a pessoa tirou o voto, `null`
+quando não deu para ler o voto; e o placar, `question`, `options`, `tally` e
+`voters`, quando a enquete está neste computador). Só chegam mensagens novas: o histórico que o
 celular manda depois de conectar não é entregue.
 
 `online` avisa que o WhatsApp voltou a ficar acessível neste computador, para um
