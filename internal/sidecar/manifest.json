@@ -1,5 +1,5 @@
 {
- "version": "sidecars-1",
+ "version": "sidecars-2",
  "packages": {
   "darwin/universal": {
    "url": "https://github.com/BrOrlandi/whatsapp-mcp-local/releases/download/sidecars-1/transcription_darwin_universal.tar.gz",
@@ -20,16 +20,10 @@
    "accel": "cpu"
   },
   "windows/amd64": {
-   "url": "https://github.com/BrOrlandi/whatsapp-mcp-local/releases/download/sidecars-1/transcription_windows_amd64.zip",
-   "sha256": "a1a86bdb004d79ca52d13aaf8e74e28a649705f4847573885aebd94e467e755a",
-   "size": 5334433,
+   "url": "https://github.com/BrOrlandi/whatsapp-mcp-local/releases/download/sidecars-2/transcription_windows_amd64.zip",
+   "sha256": "34e41d0d61423d4cf1fc9ca44a8889287f84c1cfa64bc5375321d77357f89b48",
+   "size": 2442449,
    "accel": "cpu"
-  },
-  "windows/amd64/cuda": {
-   "url": "https://github.com/BrOrlandi/whatsapp-mcp-local/releases/download/sidecars-1/transcription_windows_amd64_cuda.zip",
-   "sha256": "f7a12ee2f77e287ffcdccc9f6d134a8e8afd6f5539e4e35ba72c420623476de0",
-   "size": 659180890,
-   "accel": "cuda"
   }
  }
 }
