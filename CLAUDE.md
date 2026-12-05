@@ -85,13 +85,17 @@ Structured convention: `.claude/release.json` (read by the `release` skill). Pro
   the command line, `checksums.txt`); then push `main` and the tag, and `gh release create
   --latest` with those files. The Windows installer is not signed, by decision. Asset names are
   fixed (`WhatsApp-MCP.dmg`, `WhatsApp-MCP-Setup.exe`, `WhatsApp-MCP-<arch>.AppImage`): the app's
-  updater looks them up. The transcription programs ship in separate `sidecars-N` releases,
+  updater looks them up, so they never change. Next to them `release.sh` puts a copy of each with
+  the version before the extension (`WhatsApp-MCP-X.Y.Z.dmg`, `WhatsApp-MCP-Setup-X.Y.Z.exe`,
+  `WhatsApp-MCP-<arch>-X.Y.Z.AppImage`, same bytes, also in `checksums.txt`), which is what the
+  site hands out, so a downloaded file says its version. The transcription programs ship in separate `sidecars-N` releases,
   never marked latest, pinned in `internal/sidecar/manifest.json`.
 - **Landing page downloads**: every release must reach the download page
   (https://whatsappmcp.com.br/download), which is where the README's download button
   goes, never to a GitHub release. Its buttons point at `releases/latest/download/<fixed name>`,
   and `site/assets/site.js` reads the latest release from the GitHub API for the version, the
-  sizes and the `.deb` links (their names carry the version). After publishing, open the page and
+  sizes, the `.deb` links (their names carry the version) and the versioned copies, which replace
+  the fixed-name links when the release has them (the fixed name is the fallback). After publishing, open the page and
   check that every system offers the new version. If a release adds, renames or removes an asset,
   update the links and `data-asset` patterns in `site/download/index.html` and redeploy the site.
 - Bump from conventional commits (breaking → major, `feat` → minor, otherwise patch), confirmed

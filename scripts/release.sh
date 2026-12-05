@@ -101,6 +101,12 @@ done
 scripts/build-image.sh "$VERSION"
 
 cd "$OUT"
+# The app's updater looks its file up by the fixed name, so that name never
+# changes. The download page hands out a copy with the version before the
+# extension (WhatsApp-MCP-1.9.7.dmg), so a downloaded file says which one it is.
+for f in WhatsApp-MCP.dmg WhatsApp-MCP-Setup.exe WhatsApp-MCP-*.AppImage; do
+  cp -- "$f" "${f%.*}-$VERSION.${f##*.}"
+done
 shasum -a 256 -- * > checksums.txt
 echo
 echo "==> $OUT"

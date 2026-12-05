@@ -93,11 +93,19 @@
         });
         assetLinks.forEach((link) => {
           const pattern = new RegExp(link.dataset.asset);
-          const asset = release.assets.find((a) => pattern.test(a.name));
+          let asset = release.assets.find((a) => pattern.test(a.name));
           if (!asset) return;
+          // Each release also carries a copy of the app's files with the version in the
+          // name (WhatsApp-MCP-1.9.7.dmg), so the file people download says which one it
+          // is. The fixed name stays for the app's updater; it is the fallback here.
+          const versioned = asset.name.replace(/(\.[^.]+)$/, `-${version}$1`);
+          asset = release.assets.find((a) => a.name === versioned) || asset;
           link.href = asset.browser_download_url;
-          const size = link.parentElement.querySelector("[data-size]");
+          const box = link.parentElement;
+          const size = box.querySelector("[data-size]");
           if (size) size.textContent = `, ${Math.max(1, Math.round(asset.size / 1e6))} MB`;
+          const file = box.querySelector("[data-file]");
+          if (file) file.textContent = asset.name;
         });
       })
       .catch(() => {});

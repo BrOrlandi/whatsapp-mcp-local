@@ -173,7 +173,12 @@ os testes. O instalador do Windows não é assinado.
   (anotada), `scripts/release.sh X.Y.Z` compila a tag num clone à parte e deixa
   em `dist/vX.Y.Z/` o `.dmg` assinado e notarizado, o instalador do Windows, o
   AppImage e o `.deb` (amd64 e arm64, em Docker), a linha de comando de cada
-  sistema e o `checksums.txt`. Ele precisa de `SIGN_IDENTITY`
+  sistema e o `checksums.txt`. O `.dmg`, o instalador do Windows e os AppImage
+  vão duas vezes, com os mesmos bytes: com o nome fixo, que o atualizador do
+  app procura e que nunca muda, e com a versão antes da extensão
+  (`WhatsApp-MCP-X.Y.Z.dmg`, `WhatsApp-MCP-Setup-X.Y.Z.exe`,
+  `WhatsApp-MCP-<arch>-X.Y.Z.AppImage`), que é o que a página de download
+  entrega. Ele precisa de `SIGN_IDENTITY`
   (`Developer ID Application: …`), `NOTARY_KEY` (o `.p8` da chave da API do
   App Store Connect), `NOTARY_KEY_ID` e `NOTARY_ISSUER`. Depois:
 

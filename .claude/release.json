@@ -28,6 +28,8 @@
           "assets": [
             "WhatsApp-MCP.dmg", "WhatsApp-MCP-Setup.exe",
             "WhatsApp-MCP-x86_64.AppImage", "WhatsApp-MCP-aarch64.AppImage",
+            "WhatsApp-MCP-{version}.dmg", "WhatsApp-MCP-Setup-{version}.exe",
+            "WhatsApp-MCP-x86_64-{version}.AppImage", "WhatsApp-MCP-aarch64-{version}.AppImage",
             "whatsapp-mcp_{version}_amd64.deb", "whatsapp-mcp_{version}_arm64.deb",
             "whatsapp-mcp_darwin_arm64.tar.gz", "whatsapp-mcp_darwin_amd64.tar.gz",
             "whatsapp-mcp_linux_arm64.tar.gz", "whatsapp-mcp_linux_amd64.tar.gz",
