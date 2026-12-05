@@ -157,10 +157,10 @@ O app lê o `wacli.db` em modo somente leitura. Ao parear de novo, se o WhatsApp
 rejeitar o dispositivo e o wacli deixar tanto o marcador `SESSION_REVOKED`
 quanto o registro antigo no `session.db`, o app conclui a remoção desse
 registro com o `LOCK` do wacli em mãos e pede um novo código. O `state.db`
-guarda de que número são as conversas: se o WhatsApp parear outro número, o
-sync fica parado até a pessoa escolher no painel; se ela escolher apagá-las, o
-app apaga o `wacli.db` (com o sync parado; o wacli cria outro), as transcrições,
-as marcações, `media/` e `exports/`, e nunca o `session.db`. A pasta `media/` pode
+guarda de que número são as conversas: se o WhatsApp parear outro número, o app
+apaga, com o sync parado, o `wacli.db` (o wacli cria outro), as transcrições,
+as marcações, `media/` e `exports/`, e nunca o `session.db`. Só quando o dono
+anterior é conhecido e o `wacli.db` tem mensagens; o mesmo número não apaga nada. A pasta `media/` pode
 ser apagada a qualquer momento: o que for pedido de novo é baixado outra vez,
 se o WhatsApp ainda tiver o arquivo. Desinstalar o app não apaga a pasta de
 dados; **Configurações › Apagar todos os dados deste computador** apaga, depois

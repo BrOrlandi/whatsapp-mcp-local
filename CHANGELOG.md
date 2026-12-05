@@ -22,15 +22,14 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   [whatsappmcp.com.br/download](https://whatsappmcp.com.br/download), que
   sempre oferece a versão mais recente para o seu sistema, em vez da página da
   versão no GitHub.
-
-### Corrigido
-
-- **Conectar outro número não mistura mais as conversas.** Se você conectar
-  um WhatsApp de outro número no lugar do anterior, o painel avisa e pergunta
-  o que fazer com as conversas do número anterior: manter ou apagar. Até você
-  escolher, nada novo é guardado nem enviado, e nada é apagado sem a sua
-  confirmação. Conectar de novo o mesmo número (num celular novo, por exemplo)
-  não pergunta nada.
+- **Conectar outro número apaga as conversas do número anterior.** Antes, as
+  conversas dos dois números se misturavam. Agora, ao conectar um WhatsApp de
+  outro número, as conversas do número anterior são apagadas deste computador
+  (ou do servidor), junto com as transcrições, as conversas marcadas como
+  resolvidas ou adiadas e as mídias baixadas, e o painel avisa uma vez. As
+  configurações, os webhooks e as conexões das suas ferramentas continuam.
+  Conectar de novo o mesmo número (num celular novo, por exemplo) não apaga
+  nada.
 
 ## [1.9.7] - 2026-12-05
 

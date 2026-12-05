@@ -81,7 +81,7 @@ func (d *Daemon) startAccount(ctx context.Context, spec AccountSpec, asr *locala
 	ctx, a.cancel = context.WithCancel(ctx)
 	a.sup = wacli.NewSupervisor(a.cli, logger)
 	a.sup.SetDiag(d.diag)
-	a.history = &history.Guard{State: a.st, Index: a.idx, Supervisor: a.sup, StoreDir: spec.StoreDir, DataDir: spec.DataDir, Logger: logger}
+	a.history = &history.Guard{State: a.st, Index: a.idx, StoreDir: spec.StoreDir, DataDir: spec.DataDir, Logger: logger}
 	a.sup.SetHistoryGuard(a.history)
 	a.startWebhooks(ctx, d.cfg.WacliBin)
 	go func() {

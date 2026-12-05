@@ -232,12 +232,17 @@ func (s *Supervisor) Run(ctx context.Context) {
 			s.waitWake(ctx, 15*time.Second)
 			continue
 		}
-		// Another number's history in the store: nothing is stored until the
-		// person chooses, in the panel, what happens to it.
-		if s.heldForHistory(ctx, phone) {
-			s.setState("held", "")
-			s.waitWake(ctx, time.Minute)
-			continue
+		// Paired as another number than the stored history's: its
+		// conversations go before sync stores the new number's.
+		if g := s.historyGuard(); g != nil && phoneOf(phone) != "" && g.Changed(ctx, phoneOf(phone)) {
+			s.ops.Lock()
+			err := s.clearIfAnotherNumber(ctx, phone)
+			s.ops.Unlock()
+			if err != nil {
+				s.setState("error", err.Error())
+				s.waitWake(ctx, 15*time.Second)
+				continue
+			}
 		}
 
 		started := time.Now()
@@ -547,9 +552,6 @@ func (s *Supervisor) startSync() {
 // When sync is up it waits for its delegate socket, so a send issued seconds
 // after a restart does not fail on the lock.
 func (s *Supervisor) Delegated(ctx context.Context, fn func(context.Context) error) error {
-	if s.historyOpen(ctx) {
-		return ErrHistoryQuestion
-	}
 	s.ops.RLock()
 	defer s.ops.RUnlock()
 	s.awaitDelegate(ctx)
@@ -578,9 +580,6 @@ func (s *Supervisor) awaitDelegate(ctx context.Context) {
 // Exclusive stops sync, runs an operation that needs the store lock, and
 // starts sync again whatever the outcome.
 func (s *Supervisor) Exclusive(ctx context.Context, reason string, fn func(context.Context) error) error {
-	if !exemptFromHistory(reason) && s.historyOpen(ctx) {
-		return ErrHistoryQuestion
-	}
 	waited := time.Now()
 	s.ops.Lock()
 	defer s.ops.Unlock()

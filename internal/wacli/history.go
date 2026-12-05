@@ -2,35 +2,33 @@ package wacli
 
 import (
 	"context"
-	"errors"
 	"strings"
+
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/diag"
 )
 
 // The messages wacli keeps are not tagged with the number they belong to: a
 // pairing with another number would write that number's conversations into
 // the same store, among the previous one's. A HistoryGuard knows whose the
-// stored history is; when WhatsApp connects as another number, sync stays off,
-// and nothing new is stored, until the person says what to do with the
-// previous number's conversations. The same number paired again (a new phone,
-// a revoked device) asks nothing.
+// stored history is; when WhatsApp connects as another number, the previous
+// number's conversations are deleted, with sync stopped, before the new
+// number's are stored. The same number paired again (a new phone, a revoked
+// device) deletes nothing, and neither does a number whose history owner was
+// never known.
 type HistoryGuard interface {
 	// Adopt records phone as the history's owner when none is known yet.
 	Adopt(ctx context.Context, phone string)
-	// Check is called with the number WhatsApp is connected as. It reports
-	// whether the stored history belongs to another number, in which case a
-	// question stays open until answered.
-	Check(ctx context.Context, phone string) (otherNumber bool)
-	// Open reports whether that question is open.
-	Open(ctx context.Context) bool
+	// Changed reports whether phone is another number than the known owner
+	// of a store that holds messages. It records phone as the owner when
+	// there is nothing to delete.
+	Changed(ctx context.Context, phone string) bool
+	// Clear deletes the previous number's conversations and makes phone the
+	// owner. Sync is stopped, and the caller holds the store.
+	Clear(ctx context.Context, phone string) error
 }
 
-// ErrHistoryQuestion is what a send or another change answers while the panel
-// waits for the person to choose what happens to the previous number's
-// conversations: nothing reaches WhatsApp until then.
-var ErrHistoryQuestion = errors.New("WhatsApp is now connected as another number: open the WhatsApp MCP panel and choose whether to keep or delete the previous number's conversations; until then nothing is sent or stored")
-
-// SetHistoryGuard sets who decides whether the store's history belongs to the
-// number WhatsApp connects as. It is set before Run.
+// SetHistoryGuard sets who knows whose the store's history is. It is set
+// before Run.
 func (s *Supervisor) SetHistoryGuard(g HistoryGuard) {
 	s.mu.Lock()
 	s.guard = g
@@ -43,37 +41,20 @@ func (s *Supervisor) historyGuard() HistoryGuard {
 	return s.guard
 }
 
-// historyOpen reports whether sync must stay off for the history question.
-func (s *Supervisor) historyOpen(ctx context.Context) bool {
-	g := s.historyGuard()
-	return g != nil && g.Open(ctx)
-}
-
-// heldForHistory decides, before sync starts, whether the number WhatsApp is
-// paired as owns the stored history. A number not known (an old wacli that
-// does not say it) is never taken for another one.
-func (s *Supervisor) heldForHistory(ctx context.Context, phone string) bool {
+// clearIfAnotherNumber deletes the previous number's conversations when
+// WhatsApp is paired as another number. The caller holds the store, with
+// sync stopped. A number not known is never taken for another one.
+func (s *Supervisor) clearIfAnotherNumber(ctx context.Context, phone string) error {
 	g := s.historyGuard()
 	if g == nil {
-		return false
+		return nil
 	}
-	if phone = phoneOf(phone); phone != "" && g.Check(ctx, phone) {
-		return true
+	if phone = phoneOf(phone); phone == "" || !g.Changed(ctx, phone) {
+		return nil
 	}
-	return g.Open(ctx)
-}
-
-// Resume starts sync again once the history question is answered.
-func (s *Supervisor) Resume() { s.nudge() }
-
-// exemptFromHistory are the exclusive operations that still run while the
-// question is open: pairing again, unlinking, and the answer itself.
-func exemptFromHistory(reason string) bool {
-	switch reason {
-	case "pairing", "logout", "history":
-		return true
-	}
-	return false
+	err := g.Clear(ctx, phone)
+	s.note("history_cleared", diag.Fields{"error": err})
+	return err
 }
 
 // phoneOf is the phone number in a JID ("5511912345678:3@s.whatsapp.net"),

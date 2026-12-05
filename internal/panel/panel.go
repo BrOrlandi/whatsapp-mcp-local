@@ -221,8 +221,7 @@ func (p *Panel) Register(mux httpserver.Mux) {
 	mux.HandleFunc("GET /whatsapp", p.page(p.whatsapp))
 	mux.HandleFunc("POST /whatsapp/sair", p.form(p.logout))
 	mux.HandleFunc("POST /whatsapp/nome", p.form(p.nameNumber))
-	mux.HandleFunc("POST /whatsapp/historico/manter", p.form(p.keepHistory))
-	mux.HandleFunc("POST /whatsapp/historico/apagar", p.form(p.eraseHistory))
+	mux.HandleFunc("POST /whatsapp/historico/visto", p.form(p.historySeen))
 	mux.HandleFunc("GET /status", p.page(p.status))
 	mux.HandleFunc("GET /api/asr", p.api(p.apiASR))
 	mux.HandleFunc("POST /api/asr/install", p.api(p.apiASRInstall))
@@ -482,17 +481,11 @@ type layout struct {
 	// SupportEmail is where the logs go (brand.SupportEmail); empty, the
 	// logs dialog offers only the download.
 	SupportEmail string
-	// OtherNumber is set while WhatsApp is connected as another number than
-	// the stored conversations': every page asks what happens to them.
-	OtherNumber *otherNumber
+	// NumberChanged is set after another number was paired and the previous
+	// number's conversations were deleted, until the person has seen it.
+	NumberChanged bool
 	// Here is the page's path, where a form on every page comes back to.
 	Here string
-}
-
-// otherNumber is the open question about the previous number's
-// conversations, with both numbers as the person writes them.
-type otherNumber struct {
-	Previous, Current string
 }
 
 // snapshot is what most pages need about the account, gathered once.
@@ -629,11 +622,7 @@ func (p *Panel) layout(r *http.Request, title, active string, s snapshot) layout
 	}
 	l.SupportEmail = brand.SupportEmail
 	l.Here = r.URL.Path
-	if p.History != nil {
-		if q, ok := p.History.Question(r.Context()); ok {
-			l.OtherNumber = &otherNumber{Previous: account.FormatPhone(q.Previous), Current: account.FormatPhone(q.Current)}
-		}
-	}
+	l.NumberChanged = p.History != nil && p.History.Cleared(r.Context())
 	if s.Sync.State != "" {
 		l.LiveKey, l.LiveBusy = syncKey(s.Sync), settling(s.Sync) || s.Sync.State == "reconnecting"
 	}
@@ -675,8 +664,6 @@ func syncLabel(s wacli.Status) (tone, label string) {
 		return "off", i18n.N("Não conectado")
 	case "logged_out":
 		return "off", i18n.N("Desconectado pelo WhatsApp")
-	case "held":
-		return "warn", i18n.N("Esperando a sua escolha")
 	}
 	return "off", i18n.N("Parado")
 }
@@ -729,8 +716,6 @@ func describeCheckPT(c mcp.Check, s snapshot) (string, string) {
 			return i18n.N("Conexão"), i18n.T("Reconectando ao WhatsApp. Confira a internet deste computador.")
 		case "not_paired":
 			return i18n.N("Conexão"), i18n.T("Aguardando o WhatsApp ser conectado.")
-		case "held":
-			return i18n.N("Conexão"), i18n.T("Outro número foi conectado. Escolha, no aviso do alto da página, o que fazer com as conversas do número anterior; até lá, nada novo é guardado nem enviado.")
 		case "logged_out":
 			if s.Server {
 				return i18n.N("Conexão"), i18n.T("O WhatsApp desconectou este servidor. Conecte de novo pelo QR code.")
@@ -812,7 +797,7 @@ func pairingError(err string) string {
 // pauseReasons says what wacli pauses for, completing "Pausada por alguns
 // segundos para …".
 var pauseReasons = map[string]string{"revoke message": i18n.N("apagar uma mensagem"), "check numbers": i18n.N("verificar números"), "profile picture": i18n.N("buscar uma foto de perfil"),
-	"group info": i18n.N("atualizar um grupo"), "logout": i18n.N("desconectar"), "pairing": i18n.N("conectar o WhatsApp"), "history": i18n.N("apagar as conversas do número anterior"),
+	"group info": i18n.N("atualizar um grupo"), "logout": i18n.N("desconectar"), "pairing": i18n.N("conectar o WhatsApp"),
 	"archive chat": i18n.N("arquivar uma conversa"), "unarchive chat": i18n.N("desarquivar uma conversa"), "pin chat": i18n.N("fixar uma conversa"),
 	"unpin chat": i18n.N("desafixar uma conversa"), "mute chat": i18n.N("silenciar uma conversa"), "unmute chat": i18n.N("reativar uma conversa")}
 
@@ -1417,33 +1402,16 @@ func (p *Panel) logout(r *http.Request) (string, error) {
 	return "/instalacao", nil
 }
 
-// keepHistory answers the question about the previous number's
-// conversations by keeping them.
-func (p *Panel) keepHistory(r *http.Request) (string, error) {
+// historySeen hides the note that another number's pairing deleted the
+// previous number's conversations.
+func (p *Panel) historySeen(r *http.Request) (string, error) {
 	to := backTo(r)
-	if p.History == nil {
-		return to, nil
+	if p.History != nil {
+		if err := p.History.Seen(r.Context()); err != nil {
+			slog.Warn("could not hide the note about the previous number", "error", err)
+		}
 	}
-	if err := p.History.Keep(r.Context()); err != nil {
-		slog.Warn("could not keep the previous number's conversations", "error", err)
-		return to, errors.New(i18n.T("Não foi possível guardar a sua escolha. Tente de novo."))
-	}
-	return withOK(to, i18n.T("As conversas do número anterior continuam aqui.")), nil
-}
-
-// eraseHistory answers it by deleting them.
-func (p *Panel) eraseHistory(r *http.Request) (string, error) {
-	to := backTo(r)
-	if p.History == nil {
-		return to, nil
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	defer cancel()
-	if err := p.History.Erase(ctx); err != nil {
-		slog.Warn("could not delete the previous number's conversations", "error", err)
-		return to, errors.New(i18n.T("Não foi possível apagar as conversas do número anterior. Tente de novo."))
-	}
-	return withOK(to, i18n.T("As conversas do número anterior foram apagadas.")), nil
+	return to, nil
 }
 
 // backTo is the page a form was sent from, on this panel, or the first one.
@@ -1452,20 +1420,6 @@ func backTo(r *http.Request) string {
 		return to
 	}
 	return "/"
-}
-
-// withOK adds a confirmation to the address a form goes back to.
-func withOK(to, msg string) string {
-	path, frag, _ := strings.Cut(to, "#")
-	sep := "?"
-	if strings.Contains(path, "?") {
-		sep = "&"
-	}
-	path += sep + "ok=" + url.QueryEscape(msg)
-	if frag != "" {
-		path += "#" + frag
-	}
-	return path
 }
 
 // nameNumber gives the WhatsApp number a short name, such as Pessoal or
