@@ -4,7 +4,8 @@
 //
 // wacli keeps its packages internal, so the CLI is the only supported surface.
 // That is also the right boundary: wacli stays responsible for the protocol and
-// its store, and this gateway only decides when to call it.
+// its store. The narrowly scoped recovery in revoked.go handles an interrupted
+// device cleanup in the bundled version.
 package wacli
 
 import (

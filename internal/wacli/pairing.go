@@ -91,7 +91,7 @@ func (s *Supervisor) StartPairing(phone string) error {
 	go func() {
 		defer s.pairWG.Done()
 		defer cancel()
-		err := s.Exclusive(ctx, "pairing", func(ctx context.Context) error { return s.runAuth(ctx, gen, phone) })
+		err := s.Exclusive(ctx, "pairing", func(ctx context.Context) error { return s.pairDevice(ctx, gen, phone) })
 		s.updatePairing(gen, func(p *Pairing) {
 			switch {
 			case p.State == "cancelled":
@@ -121,6 +121,9 @@ func (s *Supervisor) CancelPairing() {
 }
 
 func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	args := []string{"auth", "--events", "--idle-exit", "45s"}
 	if phone = strings.TrimSpace(phone); phone != "" {
 		args = append(args, "--phone", phone)
@@ -169,7 +172,7 @@ func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
 			handover = time.AfterFunc(HandoverAfter, interrupt)
 		}
 	}
-	lastLine := s.readPairingEvents(gen, stderr, onConnected)
+	lastLine, rejected := s.readPairingEvents(gen, stderr, onConnected)
 	err = cmd.Wait()
 	if handover != nil {
 		handover.Stop()
@@ -189,6 +192,9 @@ func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
 			return errors.New("pairing took longer than 30 minutes and was stopped")
 		}
 		return errors.New("pairing was cancelled")
+	}
+	if rejected && !connected.Load() {
+		return errDeviceRevoked
 	}
 	if err != nil {
 		if lastLine != "" {
@@ -210,9 +216,10 @@ func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
 }
 
 // readPairingEvents follows wacli auth's events and returns the last line it
-// could not parse, which is where wacli writes a fatal error.
-func (s *Supervisor) readPairingEvents(gen int, r io.Reader, onConnected func()) string {
-	var last string
+// could not parse, and whether WhatsApp rejected the existing device before
+// issuing a pairing code.
+func (s *Supervisor) readPairingEvents(gen int, r io.Reader, onConnected func()) (last string, rejected bool) {
+	var offeredCode bool
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
@@ -230,6 +237,7 @@ func (s *Supervisor) readPairingEvents(gen int, r io.Reader, onConnected func())
 		s.record(Event{At: time.Now(), Event: "auth:" + ev.Event, Data: redactQR(ev)})
 		switch ev.Event {
 		case "qr_code":
+			offeredCode = true
 			code, _ := ev.Data["code"].(string)
 			s.updatePairing(gen, func(p *Pairing) {
 				if p.State != "cancelled" {
@@ -238,6 +246,7 @@ func (s *Supervisor) readPairingEvents(gen int, r io.Reader, onConnected func())
 				}
 			})
 		case "pair_code":
+			offeredCode = true
 			code, _ := ev.Data["code"].(string)
 			s.updatePairing(gen, func(p *Pairing) {
 				if p.State != "cancelled" {
@@ -259,13 +268,15 @@ func (s *Supervisor) readPairingEvents(gen int, r io.Reader, onConnected func())
 			if n, ok := ev.Data["conversations"].(float64); ok {
 				s.updatePairing(gen, func(p *Pairing) { p.Conversations += int(n) })
 			}
+		case "logged_out":
+			rejected = ev.Data["on_connect"] == true
 		case "error":
 			if msg, ok := ev.Data["message"].(string); ok {
 				last = msg
 			}
 		}
 	}
-	return last
+	return last, rejected && !offeredCode
 }
 
 // redactQR keeps pairing secrets out of the status report.

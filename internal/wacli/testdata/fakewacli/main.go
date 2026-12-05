@@ -10,6 +10,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -18,6 +19,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 var store = os.Getenv("WACLI_STORE_DIR")
@@ -154,6 +157,24 @@ func auth(args []string) {
 		}
 	}
 	event("auth_starting", nil)
+	// A revoked store can still contain the old device. Real wacli then
+	// tries that device, emits logged_out and exits cleanly before any QR.
+	if exists("SESSION_REVOKED") {
+		db, err := sql.Open("sqlite", filepath.Join(store, "session.db"))
+		if err != nil {
+			fail(err.Error())
+		}
+		var devices int
+		err = db.QueryRow("SELECT count(*) FROM whatsmeow_device").Scan(&devices)
+		db.Close()
+		if err != nil {
+			fail(err.Error())
+		}
+		if devices != 0 {
+			event("logged_out", map[string]any{"on_connect": true, "reason_code": 401})
+			return
+		}
+	}
 	// QR_PAUSE (in the store, in milliseconds) holds each QR code longer.
 	step := 300 * time.Millisecond
 	if raw, err := os.ReadFile(filepath.Join(store, "QR_PAUSE")); err == nil {
@@ -171,6 +192,7 @@ func auth(args []string) {
 		pause(step)
 	}
 	_ = os.WriteFile(filepath.Join(store, "AUTHED"), nil, 0o600)
+	_ = os.Remove(filepath.Join(store, "SESSION_REVOKED"))
 	event("connected", nil)
 	event("history_sync", map[string]any{"conversations": 12})
 	event("progress", map[string]any{"messages_synced": 340})
