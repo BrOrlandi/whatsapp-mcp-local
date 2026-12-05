@@ -189,6 +189,11 @@ func formatJID(jid string) string {
 	user, server, _ := strings.Cut(jid, "@")
 	switch server {
 	case "s.whatsapp.net":
+		if user == "0" {
+			// WhatsApp's own account (announcements and tips), which nothing
+			// names; the phone calls it WhatsApp.
+			return "WhatsApp"
+		}
 		if strings.HasPrefix(user, "55") && (len(user) == 12 || len(user) == 13) {
 			local := user[4:]
 			return "+55 (" + user[2:4] + ") " + local[:len(local)-4] + "-" + local[len(local)-4:]

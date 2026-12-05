@@ -31,6 +31,12 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   Conectar de novo o mesmo número (num celular novo, por exemplo) não apaga
   nada.
 
+### Corrigido
+
+- **A conversa com a conta oficial do WhatsApp se chama "WhatsApp"**, como no
+  celular, na lista de conversas do painel e para as ferramentas de IA. Antes
+  ela aparecia como "+0" (#25).
+
 Inclui o wacli 0.27.0, que volta a mostrar as conversas fixadas no topo da
 lista, aplica as edições que um contato faz nas mensagens de uma conversa
 individual e não dá mais o seu próprio nome a uma conversa.
