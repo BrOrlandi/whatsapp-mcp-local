@@ -243,6 +243,14 @@ func TestNewToolsReachWacliTheRightWay(t *testing.T) {
 	if res, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "audio", "url": notWebP, "voice_note": true, "dry_run": true}); !isErr {
 		t.Errorf("a dry run should check the voice note's format too: %v", res)
 	}
+	// A URL is not downloaded in a dry run: the draft says its format is
+	// checked only when sending, so it does not read as approved.
+	if res, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "audio",
+		"url": "https://example.com/foto.png", "voice_note": true, "dry_run": true}); isErr {
+		t.Errorf("dry run of a voice note by URL: %v", res)
+	} else if check, _ := res["draft"].(map[string]any)["format_check"].(string); !strings.Contains(check, "OGG/Opus") {
+		t.Errorf("the draft of a voice note by URL must say its format is checked only when sending: %v", res)
+	}
 
 	// Forwarding and deleting for me need the store: sync pauses.
 	if res, isErr := callTool(t, port, "forward_message", map[string]any{"message_id": "M1", "to": testLucas}); isErr {

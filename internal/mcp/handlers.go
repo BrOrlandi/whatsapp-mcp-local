@@ -747,6 +747,14 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 				return toolError("a voice note must be an OGG/Opus audio, and %s is not one", src)
 			}
 			draft["bytes"] = info.Size()
+		} else if sticker || a.VoiceNote {
+			// A URL is not downloaded here, so its format is checked only
+			// when sending: say so rather than let the draft look approved.
+			want := "an OGG/Opus audio, as a voice note needs"
+			if sticker {
+				want = "a WebP image, as a sticker needs"
+			}
+			draft["format_check"] = "not checked yet: the file at the URL is downloaded only when sending, and it is refused then unless it is " + want
 		}
 		return s.dryRun(ctx, a.To, draft)
 	}
