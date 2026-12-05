@@ -31,6 +31,10 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   Conectar de novo o mesmo número (num celular novo, por exemplo) não apaga
   nada.
 
+Inclui o wacli 0.27.0, que volta a mostrar as conversas fixadas no topo da
+lista, aplica as edições que um contato faz nas mensagens de uma conversa
+individual e não dá mais o seu próprio nome a uma conversa.
+
 ## [1.9.7] - 2026-12-05
 
 ### Mudado
