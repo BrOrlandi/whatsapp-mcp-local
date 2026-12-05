@@ -110,7 +110,7 @@ func TestAnAgentOutsideUploadsAFileAndSendsIt(t *testing.T) {
 	res, isErr := sendMediaCall(t, h, key, `C:\Users\ana\Fotos\praia.jpg`, false)
 	cmd, _ := res["upload"].(string)
 	address := regexp.MustCompile(`https://\S+/mcp/files/[0-9a-f]{48}`).FindString(cmd)
-	if !isErr || !strings.Contains(cmd, `--data-binary '@C:\Users\ana\Fotos\praia.jpg'`) || !strings.HasPrefix(address, publicURL) {
+	if isErr || res["sent"] != false || !strings.Contains(cmd, `--data-binary '@C:\Users\ana\Fotos\praia.jpg'`) || !strings.HasPrefix(address, publicURL) {
 		t.Fatalf("a path from outside: %v", res)
 	}
 	path := strings.TrimPrefix(address, publicURL)
@@ -119,7 +119,7 @@ func TestAnAgentOutsideUploadsAFileAndSendsIt(t *testing.T) {
 	if up["name"] != "praia.jpg" || up["mime_type"] != "image/jpeg" {
 		t.Errorf("the upload by address: %v", up)
 	}
-	if rec := serveAgent(h, uploadRequest(path, bytes.NewReader(jpeg), nil)); rec.Code != http.StatusUnauthorized {
+	if rec := serveAgent(h, uploadRequest(path, bytes.NewReader(jpeg), nil)); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "already used") {
 		t.Errorf("a one-time address used twice: %d", rec.Code)
 	}
 	if res, isErr := sendMediaCall(t, h, other, up["url"].(string), false); !isErr {
@@ -130,6 +130,27 @@ func TestAnAgentOutsideUploadsAFileAndSendsIt(t *testing.T) {
 	}
 	if res, _ := sendMediaCall(t, h, key, "file:///home/ana/a.pdf", true); !strings.Contains(res["upload"].(string), "'@/home/ana/a.pdf'") {
 		t.Errorf("a file:// path from outside: %v", res)
+	}
+	// A path that is also one of the server's folders (its temporary one, its
+	// home) reaches the agent whole: it is the agent's, not the server's.
+	home, _ := os.UserHomeDir()
+	for _, p := range []string{filepath.Join(os.TempDir(), "x.png"), filepath.Join(home, "Fotos", "y.png")} {
+		if res, _ := sendMediaCall(t, h, key, p, false); !strings.Contains(res["upload"].(string), p) {
+			t.Errorf("the upload command for %s: %v", p, res)
+		}
+	}
+	if res, isErr := sendMediaCall(t, h, key, "foto.png", false); !isErr || !strings.Contains(res["error"].(string), "full path") {
+		t.Errorf("a relative path from outside: %v", res)
+	}
+	// A document goes with the name it had, accents and spaces included.
+	code := uploadAnswer(t, serveAgent(h, uploadRequest("/mcp/files?name="+url.QueryEscape("relatório final.pdf"), strings.NewReader("%PDF-1.4 x"), map[string]string{"Authorization": "Bearer " + key})))
+	args, _ := json.Marshal(map[string]any{"to": testMae, "type": "document", "url": code["url"]})
+	out := toolsCall(t, h, key, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_media_message","arguments":`+string(args)+`}}`)
+	if b, _ := json.Marshal(out); strings.Contains(string(b), `"isError":true`) {
+		t.Fatalf("the document's send: %s", b)
+	}
+	if log := argsLog(); !strings.Contains(log, "--as document --filename relatório final.pdf") {
+		t.Errorf("the document's name:\n%s", log)
 	}
 	if rec := serveAgent(h, uploadRequest("/mcp/files/"+strings.Repeat("0", 48), strings.NewReader("x"), nil)); rec.Code != http.StatusUnauthorized {
 		t.Errorf("a made-up address: %d", rec.Code)

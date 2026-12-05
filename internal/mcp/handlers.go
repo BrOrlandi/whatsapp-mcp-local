@@ -719,6 +719,9 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 			// A path on the agent's computer: it uploads the file first.
 			return s.uploadInstead(ctx, src)
 		}
+		if !strings.Contains(src, "://") {
+			return toolError("url must be an https URL, an upload:… reference, or the full path of a file on your computer")
+		}
 		if !strings.HasPrefix(strings.ToLower(src), "https://") {
 			return toolError("%v", errRemoteHTTPS)
 		}
@@ -730,7 +733,7 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 			draft["reply_to"] = reply.quoted
 		}
 		if up != nil {
-			draft["file"] = up.name
+			draft["file"] = up.display
 			draft["bytes"] = up.size
 			draft["mime_type"] = up.mime
 		} else if src := strings.TrimPrefix(strings.TrimSpace(a.URL), "file://"); filepath.IsAbs(src) {
@@ -780,6 +783,10 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	args := []string{"send", "file", "--to", a.To, "--file", path, "--as", as}
 	if a.Caption != "" {
 		args = append(args, "--caption", a.Caption)
+	}
+	if a.Filename == "" && up != nil && as == "document" {
+		// The name as the agent gave it, not the server's safe copy of it.
+		a.Filename = up.display
 	}
 	if a.Filename != "" {
 		args = append(args, "--filename", a.Filename)

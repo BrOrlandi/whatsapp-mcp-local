@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/caller"
 )
@@ -77,10 +78,13 @@ type uploads struct {
 }
 
 type upload struct {
-	id, owner, name, path, mime string
-	size                        int64
-	expires                     time.Time
-	timer                       *time.Timer
+	// name is the file's on the server, kept to safe characters; display
+	// is the name as the agent gave it, which a document carries on
+	// WhatsApp.
+	id, owner, name, display, path, mime string
+	size                                 int64
+	expires                              time.Time
+	timer                                *time.Timer
 }
 
 type uploadTicket struct {
@@ -220,7 +224,13 @@ func (u *uploads) receive(owner, name string, body io.Reader) (*upload, error) {
 		return nil, errUploadEmpty
 	}
 	kind := sniffType(head, name)
+	display := displayName(name)
 	name = uploadName(name, kind)
+	if display == "" {
+		display = name
+	} else if filepath.Ext(display) == "" {
+		display += filepath.Ext(name)
+	}
 
 	id := randomHex(16)
 	dir := filepath.Join(root, id)
@@ -245,7 +255,7 @@ func (u *uploads) receive(owner, name string, body io.Reader) (*upload, error) {
 		return nil, readError(err)
 	}
 
-	up := &upload{id: id, owner: owner, name: name, path: path, mime: kind, size: written}
+	up := &upload{id: id, owner: owner, name: name, display: display, path: path, mime: kind, size: written}
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	up.expires = u.now().Add(uploadTTL)
@@ -325,6 +335,29 @@ func uploadName(name, kind string) string {
 	return clean
 }
 
+// displayName is the name as given, without folders, control characters
+// and the ones that turn text around (which disguise an extension), and of
+// a sane length.
+func displayName(name string) string {
+	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+		name = name[i+1:]
+	}
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, name)
+	clean = strings.TrimSpace(clean)
+	if r := []rune(clean); len(r) > 200 {
+		clean = string(r[len(r)-200:])
+	}
+	if strings.Trim(clean, ".") == "" {
+		return ""
+	}
+	return clean
+}
+
 func extensionFor(kind string) string {
 	base, _, _ := strings.Cut(kind, ";")
 	switch base {
@@ -350,7 +383,9 @@ func clientPath(src string) bool {
 }
 
 // uploadInstead answers an agent outside that gave a path on its computer:
-// a one-time address and the command that uploads the file there.
+// a one-time address and the command that uploads the file there. It is not
+// an error, which would have the server's folders taken out of the text
+// (remotepaths.go) and with them, maybe, a part of the agent's own path.
 func (s *Server) uploadInstead(ctx context.Context, src string) map[string]any {
 	src = strings.TrimPrefix(strings.TrimSpace(src), "file://")
 	if strings.HasPrefix(src, "~") {
@@ -368,13 +403,13 @@ func (s *Server) uploadInstead(ctx context.Context, src string) map[string]any {
 	if err != nil {
 		return toolError("%v", err)
 	}
-	cmd := "curl -sSf --data-binary " + shellWord("@"+src) + " " + shellWord(s.baseFor(ctx)+UploadPath+"/"+token)
+	cmd := "curl -sS --data-binary " + shellWord("@"+src) + " " + shellWord(s.baseFor(ctx)+UploadPath+"/"+token)
 	return textResult(map[string]any{
 		"sent":    false,
 		"upload":  cmd,
 		"next":    "nothing was sent: the server cannot read files on your computer. Run the upload command on the computer that has the file (in Windows PowerShell, as curl.exe); it prints a url like upload:…. Then call send_media_message again with that as url instead of the path. The command works once, within 15 minutes; the upload is kept for an hour. If you cannot run commands, the file has to be at an https URL on the internet instead.",
 		"expires": int(ticketTTL / time.Minute),
-	}, true)
+	}, false)
 }
 
 // ServeUpload answers POST /mcp/files, with the caller's credential, and
@@ -441,7 +476,7 @@ func (s *Server) ServeUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	s.diag.Event("mcp", "upload", map[string]any{"bytes": up.size, "mime": up.mime})
 	uploadJSON(w, http.StatusCreated, map[string]any{
-		"url": uploadRef + up.id, "name": up.name, "bytes": up.size, "mime_type": up.mime,
+		"url": uploadRef + up.id, "name": up.display, "bytes": up.size, "mime_type": up.mime,
 		"expires_at": up.expires.UTC().Format(time.RFC3339),
 		"next":       "call send_media_message with this url; the file is deleted once sent, or after an hour",
 	})

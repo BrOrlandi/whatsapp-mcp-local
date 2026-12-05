@@ -275,6 +275,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// A one-time upload address, handed out by a send to the agent
 		// that asked: its own secret is the credential.
 		s.routes.ServeHTTP(w, r)
+	case classified && access == caller.Upload && r.Method == http.MethodPost:
+		// One expired, already used or made up: the agent is told what to
+		// do, not to sign in.
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "this upload address expired or was already used: call send_media_message with the path again for a new one"})
 	case classified && access == caller.PanelAccess && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 		!strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/diagnostico/"):
 		http.Redirect(w, r, LoginPath+"?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)

@@ -315,7 +315,7 @@ func TestServerMode(t *testing.T) {
 		res, isErr = s.call(key, "send_media_message", map[string]any{"to": "+55 11 90000-0001", "type": "document", "url": "/home/ana/nota.pdf"})
 		cmd, _ := res["upload"].(string)
 		address := regexp.MustCompile(srvOrigin + `(/mcp/files/[0-9a-f]{48})`).FindStringSubmatch(cmd)
-		if !isErr || address == nil {
+		if isErr || address == nil {
 			t.Fatalf("a path from outside: %v", res)
 		}
 		if code, up := s.upload(address[1], "", []byte("%PDF-1.4 integration")); code != http.StatusCreated || up["name"] != "nota.pdf" || up["mime_type"] != "application/pdf" {
@@ -323,6 +323,29 @@ func TestServerMode(t *testing.T) {
 		}
 		if code, _ := s.upload(address[1], "", []byte("again")); code != http.StatusUnauthorized {
 			t.Fatalf("the address used twice: %d", code)
+		}
+
+		// A slow upload outlasts the 30 seconds other requests get to arrive.
+		pr, pw := io.Pipe()
+		go func() {
+			_, _ = pw.Write([]byte("%PDF-1.4 "))
+			for i := 0; i < 8; i++ {
+				time.Sleep(5 * time.Second)
+				_, _ = pw.Write(bytes.Repeat([]byte("x"), 1024))
+			}
+			pw.Close()
+		}()
+		req, _ := http.NewRequest("POST", s.base+"/mcp/files?name=lento.pdf", pr)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Host = "wa.example.com"
+		resp, err := (&http.Client{Timeout: 2 * time.Minute}).Do(req)
+		if err != nil {
+			t.Fatalf("a slow upload: %v", err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("a slow upload: %d", resp.StatusCode)
 		}
 	})
 

@@ -326,7 +326,7 @@ Um script ou uma ferramenta que tem a chave manda o arquivo direto, com o
 mesmo cabeçalho do MCP:
 
 ```sh
-curl -sSf --data-binary @foto.jpg \
+curl -sS --data-binary @foto.jpg \
   -H "Authorization: Bearer wamcp_key_..." \
   "https://whatsapp.example.com/mcp/files?name=foto.jpg"
 ```
