@@ -6,6 +6,15 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Mandar um link sem o cartão de prévia.** Ao pedir para enviar uma
+  mensagem com um link, você pode dizer que quer o link sem a prévia (o cartão
+  com título e imagem): ele chega só como texto, para abrir. Sem pedir nada, a
+  prévia continua indo como antes. A ferramenta `send_text_message` ganhou a
+  opção `link_preview`, e o rascunho de teste (`dry_run`) mostra quando a
+  prévia vai desligada. Obrigado, @leandrocosta91 (#21).
+
 ### Mudado
 
 - **"Baixar a versão nova" abre a página de download do site.** Onde o app não

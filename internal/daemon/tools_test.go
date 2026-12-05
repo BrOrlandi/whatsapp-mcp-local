@@ -163,6 +163,29 @@ func TestNewToolsReachWacliTheRightWay(t *testing.T) {
 	if log := argsLog(); !strings.Contains(log, "--reply-to M1") || !strings.Contains(log, "--mention 5511900000002") {
 		t.Errorf("reply and mention flags missing:\n%s", log)
 	}
+	// A link goes with its preview card unless link_preview is false.
+	if strings.Contains(argsLog(), "--no-preview") {
+		t.Errorf("a send without link_preview must keep the preview:\n%s", argsLog())
+	}
+	if res, isErr := callTool(t, port, "send_text_message", map[string]any{"to": testMae, "text": "veja https://example.com",
+		"link_preview": true}); isErr {
+		t.Fatalf("send: %v", res)
+	}
+	if strings.Contains(argsLog(), "--no-preview") {
+		t.Errorf("link_preview true must keep the preview:\n%s", argsLog())
+	}
+	if res, isErr := callTool(t, port, "send_text_message", map[string]any{"to": testMae, "text": "veja https://example.com",
+		"link_preview": false}); isErr {
+		t.Fatalf("send: %v", res)
+	}
+	if log := argsLog(); !strings.Contains(log, "send text --to "+testMae+" --message veja https://example.com --no-preview") {
+		t.Errorf("link_preview false did not reach wacli as --no-preview:\n%s", log)
+	}
+	if res, _ := callTool(t, port, "send_text_message", map[string]any{"to": testMae, "text": "veja https://example.com",
+		"link_preview": false, "dry_run": true}); res["draft"].(map[string]any)["link_preview"] != false {
+		t.Errorf("the dry run's draft must say the link goes without a preview: %v", res)
+	}
+
 	// A reply to a message of another conversation is refused.
 	if _, isErr := callTool(t, port, "send_text_message", map[string]any{"to": testLucas, "text": "oi", "reply_to": "M1"}); !isErr {
 		t.Error("quoting another conversation's message should be refused")

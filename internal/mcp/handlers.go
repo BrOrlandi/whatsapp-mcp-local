@@ -68,6 +68,9 @@ type arguments struct {
 	Typing   *bool    `json:"typing"`
 	Audio    bool     `json:"audio"`
 	Receipts *bool    `json:"receipts"`
+	// LinkPreview false sends a text's first link without its preview card;
+	// absent, the preview goes as it always did.
+	LinkPreview *bool `json:"link_preview"`
 
 	Fields          []string `json:"fields"`
 	MaxContentChars int      `json:"max_content_chars"`
@@ -676,6 +679,10 @@ func (s *Server) sendText(ctx context.Context, a arguments) map[string]any {
 	if len(mentions) > 0 {
 		args = append(args, mentions...)
 		draft["mentions"] = a.Mentions
+	}
+	if a.LinkPreview != nil && !*a.LinkPreview {
+		args = append(args, "--no-preview")
+		draft["link_preview"] = false
 	}
 	if a.DryRun {
 		return s.dryRun(ctx, a.To, draft)
