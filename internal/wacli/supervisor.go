@@ -64,6 +64,10 @@ type Supervisor struct {
 	// back, and cleared when a status check reads it again: one try for each
 	// time the store is left that way, never a loop (journal.go).
 	journalTried atomic.Bool
+
+	// stopping is set as soon as Run's context ends: sync will not be
+	// launched again, so startSync must not wait for it.
+	stopping atomic.Bool
 }
 
 // HistoryProgress is the history the phone has been sending to the running
@@ -199,6 +203,11 @@ func (s *Supervisor) Run(ctx context.Context) {
 	// outlives the daemon holding the store lock.
 	defer s.pairWG.Wait()
 	defer s.CancelPairing()
+	// A pairing cancelled by the stop ends in Exclusive's startSync, which
+	// waits for this loop to launch sync again; it never will once ctx ends.
+	s.stopping.Store(false)
+	stopWatch := context.AfterFunc(ctx, func() { s.stopping.Store(true) })
+	defer stopWatch()
 	s.reclaimOrphan()
 	backoff := 2 * time.Second
 	for ctx.Err() == nil {
@@ -500,9 +509,10 @@ func (s *Supervisor) stopSync(reason string) {
 }
 
 // startSync lets sync run again and waits until it has been launched (or the
-// loop has decided it cannot run). Exclusive calls it while still holding the
-// operations lock, so a send queued behind a pause cannot slip in, take the
-// store lock itself, and make the restarting sync fail on it.
+// loop has decided it cannot run, or Run is stopping). Exclusive calls it
+// while still holding the operations lock, so a send queued behind a pause
+// cannot slip in, take the store lock itself, and make the restarting sync
+// fail on it.
 func (s *Supervisor) startSync() {
 	s.mu.Lock()
 	s.want = true
@@ -514,7 +524,7 @@ func (s *Supervisor) startSync() {
 		s.mu.Lock()
 		launched := s.proc != nil || s.state != "paused"
 		s.mu.Unlock()
-		if launched {
+		if launched || s.stopping.Load() {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)

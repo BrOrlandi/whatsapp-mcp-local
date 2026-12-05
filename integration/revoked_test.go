@@ -61,11 +61,7 @@ func TestPairAfterRevokedSession(t *testing.T) {
 	before := messages()
 
 	backup := `"$HOME/.config/whatsapp-mcp-teste/live-session-backup"`
-	// Quitting while a pairing runs (the panel starts one on its own when the
-	// store is not paired) takes about 30 seconds: the pairing waits that long
-	// for sync to come back before giving up, and sync never does once the app
-	// is stopping. It was so in 1.9.6 too; wait 60 seconds for the app.
-	stop := `pkill -TERM -x "WhatsApp MCP"; for i in $(seq 1 60); do pgrep -x "WhatsApp MCP" >/dev/null || break; sleep 1; done
+	stop := `pkill -TERM -x "WhatsApp MCP"; for i in $(seq 1 20); do pgrep -x "WhatsApp MCP" >/dev/null || break; sleep 1; done
 for i in $(seq 1 20); do pgrep -f "WhatsApp MCP.app/.*/wacli" >/dev/null || break; sleep 1; done
 pgrep -x "WhatsApp MCP" >/dev/null && { echo "the app did not stop"; exit 1; }
 cd ` + storeDir + `

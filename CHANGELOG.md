@@ -49,6 +49,10 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   no Windows, logo depois de escanear), o painel podia ficar mostrando um erro,
   sem sincronizar, até alguém mexer nos arquivos. Agora ele termina sozinho o
   que ficou pela metade e conecta.
+- **Fechar o app com o QR code na tela não demora mais 30 segundos.** Encerrar
+  o app durante uma conexão (com o QR code ou o código na tela, ou logo depois
+  de escanear) deixava ele aberto por meio minuto antes de fechar; agora fecha
+  na hora.
 - **Servidor: os passos de conexão usam o endereço do servidor.** Vistos de
   fora do servidor, os passos de *Conectar MCP* mostravam o endereço interno
   (`127.0.0.1`), arquivos de dentro do servidor e um botão que não podia
