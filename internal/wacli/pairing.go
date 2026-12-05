@@ -177,6 +177,12 @@ func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
 	if handover != nil {
 		handover.Stop()
 	}
+	// The handover interrupts auth while the history is still being written,
+	// and wacli can exit in the middle of a write. The store is still ours:
+	// roll that write back before reading the store again.
+	if s.journalLeft() {
+		_ = s.settleSession(ctx)
+	}
 	if connected.Load() {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 		defer cancel()

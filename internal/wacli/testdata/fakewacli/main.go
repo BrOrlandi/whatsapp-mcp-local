@@ -8,6 +8,8 @@
 // calls.log records which kind of command ran, and args.log every command
 // line, sync's included. SESSION_REVOKED with a device row in session.db, or
 // REJECT_ALWAYS, makes auth report a logout on connect, before any code.
+// session.db-journal makes a read-only auth status fail until a writable one
+// runs, LEAVE_JOURNAL makes auth leave one after the link.
 package main
 
 import (
@@ -28,7 +30,9 @@ var store = os.Getenv("WACLI_STORE_DIR")
 
 func main() {
 	args := os.Args[1:]
+	readOnly := false
 	for len(args) > 0 && (args[0] == "--json" || args[0] == "--read-only") {
+		readOnly = readOnly || args[0] == "--read-only"
 		args = args[1:]
 	}
 	if len(args) == 1 && args[0] == "doctor" {
@@ -56,6 +60,18 @@ func main() {
 		record("exclusive")
 		reply(map[string]any{"ok": true, "id": "FWD"})
 	case "auth status":
+		// A session.db-journal is a write a stopped wacli left half done:
+		// SQLite refuses a read-only open until a writable one rolls it back.
+		// JOURNAL_STUCK makes the rollback never take.
+		if exists("session.db-journal") {
+			if readOnly {
+				fail("read auth status: attempt to write a readonly database")
+			}
+			record("rollback")
+			if !exists("JOURNAL_STUCK") {
+				_ = os.Remove(filepath.Join(store, "session.db-journal"))
+			}
+		}
 		reply(map[string]any{"authenticated": exists("AUTHED"), "phone": "5511912345678"})
 	case "auth --events":
 		auth(args)
@@ -201,6 +217,10 @@ func auth(args []string) {
 	_ = os.WriteFile(filepath.Join(store, "AUTHED"), nil, 0o600)
 	_ = os.Remove(filepath.Join(store, "SESSION_REVOKED"))
 	event("connected", nil)
+	if exists("LEAVE_JOURNAL") {
+		// Stopped in the middle of saving what came after the link.
+		_ = os.WriteFile(filepath.Join(store, "session.db-journal"), nil, 0o600)
+	}
 	event("history_sync", map[string]any{"conversations": 12})
 	event("progress", map[string]any{"messages_synced": 340})
 	if exists("HANG") {

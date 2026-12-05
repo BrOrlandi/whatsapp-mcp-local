@@ -44,6 +44,11 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   (ou o código por telefone) não aparecia mais e o painel dizia que a conexão
   terminou sem completar; agora ele aparece e o histórico continua aqui.
   Obrigado @mayconvicentini (#19).
+- **Depois de ler o QR code, o app não fica mais preso num erro.** Se a
+  conexão fosse interrompida enquanto o app guardava os dados dela (mais comum
+  no Windows, logo depois de escanear), o painel podia ficar mostrando um erro,
+  sem sincronizar, até alguém mexer nos arquivos. Agora ele termina sozinho o
+  que ficou pela metade e conecta.
 - **Servidor: os passos de conexão usam o endereço do servidor.** Vistos de
   fora do servidor, os passos de *Conectar MCP* mostravam o endereço interno
   (`127.0.0.1`), arquivos de dentro do servidor e um botão que não podia

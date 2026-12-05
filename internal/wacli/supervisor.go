@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/diag"
@@ -58,6 +59,11 @@ type Supervisor struct {
 
 	// diag is the diagnostic log, when there is one.
 	diag *diag.Log
+
+	// journalTried is set once the store's interrupted write has been rolled
+	// back, and cleared when a status check reads it again: one try for each
+	// time the store is left that way, never a loop (journal.go).
+	journalTried atomic.Bool
 }
 
 // HistoryProgress is the history the phone has been sending to the running
@@ -282,9 +288,20 @@ func (s *Supervisor) paired(ctx context.Context) (bool, error) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if err := s.cli.Decode(cctx, &status, "--read-only", "auth", "status"); err != nil {
+	err := s.cli.Decode(cctx, &status, "--read-only", "auth", "status")
+	// Sync is down here; if no exclusive operation holds the store either,
+	// roll back the write a stopped wacli left half done, and read again.
+	if s.blockedByJournal(err) && !s.journalTried.Load() && s.ops.TryLock() {
+		s.journalTried.Store(true)
+		if s.settleSession(ctx) == nil {
+			err = s.cli.Decode(cctx, &status, "--read-only", "auth", "status")
+		}
+		s.ops.Unlock()
+	}
+	if err != nil {
 		return false, err
 	}
+	s.journalTried.Store(false)
 	return status.Authenticated, nil
 }
 
