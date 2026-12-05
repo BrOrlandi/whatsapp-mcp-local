@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -742,7 +743,7 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 			if sticker && !isWebP(src) {
 				return toolError("a sticker must be a WebP image, and %s is not one", src)
 			}
-			if a.VoiceNote && !isOgg(src) {
+			if a.VoiceNote && !isOggOpus(src) {
 				return toolError("a voice note must be an OGG/Opus audio, and %s is not one", src)
 			}
 			draft["bytes"] = info.Size()
@@ -767,7 +768,7 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	}
 	args := []string{"send", "file", "--to", a.To, "--file", path, "--as", as}
 	if a.VoiceNote {
-		if !isOgg(path) {
+		if !isOggOpus(path) {
 			return toolError("a voice note must be an OGG/Opus audio, and %s is not one", a.URL)
 		}
 		args = append(args, "--ptt")
@@ -813,19 +814,20 @@ func isWebP(path string) bool {
 	return string(head[:4]) == "RIFF" && string(head[8:]) == "WEBP"
 }
 
-// isOgg reports whether a file is an Ogg container, which a voice note needs
-// (WhatsApp plays OGG/Opus as one).
-func isOgg(path string) bool {
+// isOggOpus reports whether a file is Opus audio in an Ogg container, which a
+// voice note needs. wacli labels any Ogg as Opus, so an Ogg with FLAC or Vorbis
+// inside would go out as a voice note the phone cannot play: the first page of
+// an Ogg Opus stream carries the OpusHead packet.
+func isOggOpus(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-	head := make([]byte, 4)
-	if _, err := io.ReadFull(f, head); err != nil {
-		return false
-	}
-	return string(head) == "OggS"
+	head := make([]byte, 64)
+	n, _ := io.ReadFull(f, head)
+	head = head[:n]
+	return bytes.HasPrefix(head, []byte("OggS")) && bytes.Contains(head, []byte("OpusHead"))
 }
 
 // fetchFile resolves a send's source to a local file: a path on this machine

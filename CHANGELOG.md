@@ -16,8 +16,10 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   prévia vai desligada. Obrigado, @leandrocosta91 (#21).
 - **Áudio como mensagem de voz.** O `send_media_message` aceita
   `voice_note: true` num áudio OGG/Opus, e ele chega como um áudio gravado
-  no celular (com a onda e o player de voz), não como um arquivo de áudio.
-  Outro formato é recusado com uma mensagem clara, também no `dry_run`.
+  no celular, com o player de voz, não como um arquivo de áudio. Outro
+  formato (um Ogg com FLAC ou Vorbis, um MP3) é recusado com uma mensagem
+  clara, também no `dry_run` de um arquivo deste computador. Obrigado,
+  @eltimrj (#16).
 
 ### Mudado
 

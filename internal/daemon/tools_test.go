@@ -231,6 +231,12 @@ func TestNewToolsReachWacliTheRightWay(t *testing.T) {
 	if _, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "audio", "url": notWebP, "voice_note": true}); !isErr {
 		t.Error("a voice note that is not OGG should be refused")
 	}
+	// An Ogg that is not Opus (FLAC, Vorbis) would go out labelled as Opus.
+	oggFLAC := filepath.Join(root, "voz-flac.ogg")
+	_ = os.WriteFile(oggFLAC, []byte("OggS\x00\x02\x00\x00\x7fFLAC\x01\x00"), 0o600)
+	if _, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "audio", "url": oggFLAC, "voice_note": true}); !isErr {
+		t.Error("an Ogg that is not Opus should be refused as a voice note")
+	}
 	if _, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "document", "url": ogg, "voice_note": true}); !isErr {
 		t.Error("voice_note on a document should be refused")
 	}
