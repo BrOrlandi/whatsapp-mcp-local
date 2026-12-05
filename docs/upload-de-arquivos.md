@@ -35,18 +35,27 @@ segredo está nele, e ele vale pouco e para uma coisa só.
 - **Corpo:** o arquivo cru (`curl --data-binary @arquivo`) ou o arquivo de um
   formulário `multipart/form-data` (`curl -F file=@arquivo`). `?name=` dá o
   nome; sem ele, vale o do formulário, ou `file` com a extensão do tipo.
-- **201:** `{"url": "upload:<32 hex>", "name", "bytes", "mime_type", "expires_at", "next"}`.
-- **Erros** (`{"error": "…"}`): 401 sem credencial ou com uma errada; 403 para
-  uma conexão que não pode enviar (*Só ler*, ou sem a ferramenta
-  `send_media_message`); 413 acima de 100 MiB; 429 com a cota cheia; 400 vazio
-  ou interrompido.
+- **201:**
+
+  ```json
+  {"url": "upload:3f9c0a7b5e2d4c1f8a6b9e0d7c3f2a1b", "name": "foto.jpg", "bytes": 48213,
+   "mime_type": "image/jpeg", "expires_at": "2026-12-05T19:30:00Z",
+   "next": "call send_media_message with this url; the file is deleted once sent, or after an hour"}
+  ```
+
+- **Erros**, sempre como `{"error": "…"}`, no endereço público e no local: 401
+  sem credencial ou com uma errada; 403 para uma conexão que não pode enviar
+  (*Só ler*, ou sem a ferramenta `send_media_message`); 413 acima de 100 MiB;
+  429 com a cota cheia; 400 vazio ou interrompido.
 
 ### `POST /mcp/files/<endereço>`
 
 O endereço de uso único que a resposta de um envio dá. Sem credencial: o
 segredo do endereço (192 bits) é a credencial. Vale 15 minutos e uma vez; o
 arquivo sobe para a conexão que pediu o envio, com o nome do caminho dado.
-Vencido, usado ou inventado: 401 com o que fazer. As mesmas respostas do
+Vencido, usado ou inventado: 401 no endereço público sem credencial, 404 no
+endereço local ou com uma credencial, sempre com o que fazer (pedir outro
+endereço chamando o envio de novo com o caminho). As mesmas respostas do
 anterior no resto.
 
 ### `send_media_message`
@@ -60,7 +69,9 @@ comando que sobe o arquivo.
 - A referência só vale para a conexão que subiu o arquivo; a de outra é
   respondida como inexistente.
 - O tipo do conteúdo precisa combinar com o `type`: um PDF não vai como
-  `image`. `document` aceita qualquer coisa; `sticker` precisa ser WebP.
+  `image`. `document` aceita qualquer coisa; `sticker` precisa ser WebP. Um
+  conteúdo que o servidor não reconhece (um vídeo QuickTime, um MP3 sem tags)
+  vale pelo nome, como num envio por caminho ou URL.
 - Um documento vai com o nome que o arquivo tinha, acentos e espaços
   incluídos, a não ser que `filename` diga outro.
 - `dry_run` confere o arquivo sem usá-lo.
@@ -71,8 +82,11 @@ comando que sobe o arquivo.
   `"sent": "uncertain"`, com a orientação de conferir a conversa
   (`get_chat_messages`) antes de enviar de novo. Nada é reenviado sozinho. O
   arquivo fica até a hora acabar, para que um reenvio decidido depois de
-  conferir seja possível sem subir de novo. Isso vale para todo envio, não só
-  de arquivos.
+  conferir seja possível sem subir de novo, por quem tem a referência
+  `upload:` (quem subiu pelo comando ou pelo `POST /mcp/files`). Pela ponte, a
+  referência fica com a ponte: um novo envio com o caminho sobe o arquivo de
+  novo. Isso vale para todo envio, não só de arquivos; numa edição incerta, a
+  orientação é ler a mensagem e comparar o texto.
 - Dois envios ao mesmo tempo com a mesma referência: o segundo é recusado
   ("está sendo enviado agora"), para o arquivo nunca sair duas vezes por
   corrida.
@@ -86,7 +100,7 @@ comando que sobe o arquivo.
 | Subindo ao mesmo tempo | 2 por conexão |
 | Vida de um arquivo | 1 hora, ou até ser enviado, ou até o servidor reiniciar |
 | Endereços de uso único | 15 minutos, uma vez, 20 por conexão ao mesmo tempo |
-| Tempo para o arquivo chegar | 20 minutos (os outros pedidos têm 30 segundos) |
+| Tempo para o arquivo chegar | 20 minutos (os outros pedidos têm 30 segundos); pela ponte, 15 minutos, o tempo que ela espera por um pedido |
 
 ## Modelo de ameaças
 
@@ -98,9 +112,9 @@ comando que sobe o arquivo.
 | Adivinhar uma referência | 128 bits aleatórios; e não adiantaria sem ser a conexão dona |
 | Caminho no nome ou na referência (`../`, `/etc/passwd`) | A referência só é procurada numa tabela, e só se for 32 dígitos hex; o nome perde as pastas e fica só com letras, números, `.`, `-` e `_` no disco; cada arquivo nasce numa pasta nova com nome aleatório, criado com `O_EXCL` |
 | Links simbólicos | O servidor não segue nenhum: nunca abre um arquivo por um nome que veio de fora; a pasta `uploads/` é esvaziada ao iniciar sem seguir links (o que um link apontava fica intacto). Quem já escreve na pasta de dados do servidor está fora deste modelo: já tem a sessão do WhatsApp |
-| Mentir o tipo (um executável como "foto.jpg") | O tipo vem do conteúdo; um conteúdo que não é imagem não vai como imagem |
+| Mentir o tipo (um texto ou um zip como "foto.jpg") | O tipo vem do conteúdo: um conteúdo reconhecido que não é imagem (texto, PDF, zip) não vai como imagem, seja qual for o nome. Um conteúdo que o servidor não reconhece (um executável, um vídeo QuickTime) vale pelo nome, como num envio por caminho ou URL |
 | Ler o arquivo de volta, ou de um caminho qualquer do servidor | Nada serve os arquivos; quem é de fora continua sem poder dar um caminho do servidor; as respostas trocam a pasta `uploads/` por um nome curto |
-| Encher o disco | Os limites acima; um arquivo interrompido é apagado na hora |
+| Encher o disco | Os limites acima; o espaço de cada upload é reservado antes de ele chegar, então uploads ao mesmo tempo não passam de 1 GiB somados; um arquivo interrompido é apagado na hora |
 | Envio em dobro (tentativa automática, corrida) | Nada reenvia sozinho; envio incerto é marcado como tal; um envio por vez por arquivo |
 | A ponte manda para o servidor um arquivo do computador que a IA nomeou (uma instrução escondida numa mensagem pode pedir um arquivo sensível) | É o mesmo risco que o app já tem no próprio computador, onde o `send_media_message` lê qualquer caminho ([plano-seguranca.md](plano-seguranca.md#arquivos-que-podem-ser-enviados)): a ponte só sobe arquivos comuns, até 100 MiB, só para o servidor configurado nela, e o arquivo só sai para o WhatsApp no envio. Uma lista de pastas permitidas, para os dois casos, está em aberto nesse plano |
 | Segredos e conteúdo no log | O log de diagnóstico guarda só tamanho e tipo; o `url` das chamadas fica de fora; o endereço de uso único aparece como `/mcp/files/…` |
@@ -121,9 +135,10 @@ servidor.
 
 ## Como desligar
 
-Nada é guardado de forma permanente: voltar para a versão anterior desfaz
-tudo. A pasta `uploads/` fica para trás até ser apagada (a versão anterior não
-a usa; apagá-la à mão é seguro). Sem voltar de versão, para tirar o recurso só
+Nada é guardado de forma permanente, a não ser os arquivos que esperavam
+envio: ao voltar para a versão anterior, a pasta `uploads/`, na pasta de dados
+do servidor, fica para trás, porque a versão anterior não a usa nem a limpa.
+Depois de voltar, apague-a à mão (é seguro; nada mais a lê). Sem voltar de versão, para tirar o recurso só
 do endereço público, basta o proxy recusar `/mcp/files` (no nginx,
 `location /mcp/files { return 403; }`): os envios por `https` e no próprio
 servidor continuam como antes.

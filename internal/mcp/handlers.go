@@ -640,14 +640,25 @@ func (s *Server) sent(ctx context.Context, out map[string]any, err error, msg we
 	return sendResult(out, err)
 }
 
+const (
+	uncertainSendNext = "do not send it again right away: the message may have reached WhatsApp without the confirmation coming back. Check with get_chat_messages whether it is in the conversation, and send again only if it is not"
+	uncertainEditNext = "do not edit it again right away: the edit may have reached WhatsApp without the confirmation coming back. Read the message with get_message_context and compare its text with the edit, and edit again only if it still has the old text"
+)
+
 func sendResult(out map[string]any, err error) map[string]any {
+	return sendResultNext(out, err, uncertainSendNext)
+}
+
+// sendResultNext is sendResult with what to do when it is not known whether
+// the change went out.
+func sendResultNext(out map[string]any, err error, uncertainNext string) map[string]any {
 	if err != nil && uncertainSend(err) {
 		// wacli had the message and did not say how it went: it may be on
 		// WhatsApp already. Nothing sends it again on its own.
 		return textResult(map[string]any{
 			"sent":  "uncertain",
 			"error": err.Error(),
-			"next":  "do not send it again right away: the message may have reached WhatsApp without the confirmation coming back. Check with get_chat_messages whether it is in the conversation, and send again only if it is not",
+			"next":  uncertainNext,
 		}, true)
 	}
 	if err != nil {
@@ -973,7 +984,10 @@ func (s *Server) editMessage(ctx context.Context, a arguments) map[string]any {
 	if !m.FromMe {
 		return toolError("only the account's own messages can be edited; this one was sent by %s", m.SenderJID)
 	}
-	return sendResult(s.delegated(ctx, "messages", "edit", "--chat", m.ChatJID, "--id", m.ID, "--message", a.Text))
+	// An edit that may or may not have gone out leaves the message there
+	// either way: its text, not its presence, tells.
+	out, err := s.delegated(ctx, "messages", "edit", "--chat", m.ChatJID, "--id", m.ID, "--message", a.Text)
+	return sendResultNext(out, err, uncertainEditNext)
 }
 
 func (s *Server) react(ctx context.Context, a arguments) map[string]any {

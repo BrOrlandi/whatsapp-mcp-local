@@ -337,15 +337,18 @@ O arquivo também pode ir como formulário (`-F file=@foto.jpg`). A resposta
 traz a referência, para o `url` do `send_media_message`:
 
 ```json
-{"url": "upload:3f9c…", "name": "foto.jpg", "bytes": 48213, "mime_type": "image/jpeg", "expires_at": "…"}
+{"url": "upload:3f9c0a7b5e2d4c1f8a6b9e0d7c3f2a1b", "name": "foto.jpg", "bytes": 48213, "mime_type": "image/jpeg", "expires_at": "2026-12-05T19:30:00Z"}
 ```
 
 - Só uma conexão que pode enviar manda arquivos: uma *Só ler* recebe 403.
 - A referência só vale para a conexão que mandou o arquivo, e o arquivo é
   apagado assim que é enviado, depois de uma hora, ou quando o servidor
   reinicia. O servidor nunca devolve o arquivo para ninguém.
-- O tipo vem do conteúdo, não do nome. O limite é o do WhatsApp, 100 MiB; cada
-  conexão guarda até 10 arquivos ainda não enviados.
+- O tipo vem do conteúdo, não do nome: um texto chamado `foto.jpg` não vai
+  como imagem. Só um conteúdo que o servidor não reconhece (um vídeo
+  QuickTime, um MP3 sem tags) vale pelo nome, como num envio por caminho ou
+  URL. O limite é o do WhatsApp, 100 MiB; cada conexão guarda até 10 arquivos
+  ainda não enviados.
 - No proxy, deixe passar um corpo desse tamanho: o nginx aceita só 1 MB se
   você não disser outra coisa (`client_max_body_size 110m;`). O túnel da
   Cloudflare, no plano grátis, aceita até 100 MB por pedido.

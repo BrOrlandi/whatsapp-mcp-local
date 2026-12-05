@@ -74,8 +74,10 @@ type uploads struct {
 	files    map[string]*upload
 	tickets  map[string]uploadTicket
 	inFlight map[string]int
-	total    int64
-	now      func() time.Time
+	// total is what the kept files take; reserved, what uploads under way
+	// may still take. Together they never pass maxPendingBytes.
+	total, reserved int64
+	now             func() time.Time
 	// ttl is how long an upload is kept unsent; tests shorten it.
 	ttl time.Duration
 }
@@ -187,10 +189,23 @@ func (u *uploads) useTicket(token string) (uploadTicket, bool) {
 	return t, ok && u.now().Before(t.expires)
 }
 
-// receive stores a file for owner. The size is enforced while it streams,
-// the type is read from the content, never from what the client says, and
-// a file that does not make it whole leaves nothing behind.
+// receive stores a file for owner, of a size not yet known.
 func (u *uploads) receive(owner, name string, body io.Reader) (*upload, error) {
+	return u.receiveSized(owner, name, body, 0)
+}
+
+// receiveSized stores a file for owner, whose request is at most size bytes
+// (0 when not known). The size is enforced while it streams, the type is
+// read from the content, never from what the client says, and a file that
+// does not make it whole leaves nothing behind. Room for it is reserved
+// before it streams, so uploads at the same time cannot together pass the
+// limit on what waits to be sent.
+func (u *uploads) receiveSized(owner, name string, body io.Reader, size int64) (*upload, error) {
+	reserve := int64(maxMedia)
+	if size > 0 && size < reserve {
+		reserve = size
+		body = io.LimitReader(body, size)
+	}
 	u.mu.Lock()
 	mine := 0
 	for _, f := range u.files {
@@ -198,7 +213,7 @@ func (u *uploads) receive(owner, name string, body io.Reader) (*upload, error) {
 			mine++
 		}
 	}
-	if mine+u.inFlight[owner] >= maxUploadsPerOwner || u.inFlight[owner] >= maxUploadsInFlight || u.total >= maxPendingBytes {
+	if mine+u.inFlight[owner] >= maxUploadsPerOwner || u.inFlight[owner] >= maxUploadsInFlight || u.total+u.reserved+reserve > maxPendingBytes {
 		u.mu.Unlock()
 		return nil, errUploadsFull
 	}
@@ -211,6 +226,7 @@ func (u *uploads) receive(owner, name string, body io.Reader) (*upload, error) {
 		u.dir = dir
 	}
 	u.inFlight[owner]++
+	u.reserved += reserve
 	root := u.dir
 	u.mu.Unlock()
 	defer func() {
@@ -218,6 +234,7 @@ func (u *uploads) receive(owner, name string, body io.Reader) (*upload, error) {
 		if u.inFlight[owner]--; u.inFlight[owner] <= 0 {
 			delete(u.inFlight, owner)
 		}
+		u.reserved -= reserve
 		u.mu.Unlock()
 	}()
 
@@ -351,39 +368,54 @@ func (u *uploads) release(id string, sent bool) {
 	if ok {
 		f.sending = false
 	}
-	gone := ok && (sent || f.expired)
-	u.mu.Unlock()
-	if gone {
-		u.remove(id)
+	var gone *upload
+	if ok && (sent || f.expired) {
+		// Forgotten before the lock is let go, so no other send can claim
+		// a file about to be deleted.
+		gone = u.forget(id)
 	}
+	u.mu.Unlock()
+	gone.deleteFile()
 }
 
 // expire is an upload's hour ending: deleted, unless a send has it, which
 // deletes it when it ends.
 func (u *uploads) expire(id string) {
 	u.mu.Lock()
-	f, ok := u.files[id]
-	busy := ok && f.sending
-	if busy {
+	var gone *upload
+	if f, ok := u.files[id]; ok && f.sending {
 		f.expired = true
+	} else if ok {
+		gone = u.forget(id)
 	}
 	u.mu.Unlock()
-	if ok && !busy {
-		u.remove(id)
-	}
+	gone.deleteFile()
 }
 
 // remove deletes an upload.
 func (u *uploads) remove(id string) {
 	u.mu.Lock()
-	f, ok := u.files[id]
-	if ok {
-		delete(u.files, id)
-		u.total -= f.size
-		f.timer.Stop()
-	}
+	gone := u.forget(id)
 	u.mu.Unlock()
-	if ok {
+	gone.deleteFile()
+}
+
+// forget takes an upload out of the table and the count; u.mu is held. The
+// file is deleted after, with deleteFile, outside the lock.
+func (u *uploads) forget(id string) *upload {
+	f, ok := u.files[id]
+	if !ok {
+		return nil
+	}
+	delete(u.files, id)
+	u.total -= f.size
+	f.timer.Stop()
+	return f
+}
+
+// deleteFile removes a forgotten upload's file and folder.
+func (f *upload) deleteFile() {
+	if f != nil {
 		_ = os.RemoveAll(filepath.Dir(f.path))
 	}
 }
@@ -412,15 +444,24 @@ func fitsType(as, kind string) bool {
 
 // sniffType is a file's type read from its first bytes; when they say
 // nothing specific (an Office document, a plain text), the name's extension.
+// Content read as text or as a zip is never taken for a picture, video or
+// audio by its name: a text called foto.jpg stays text. Bytes the sniffer
+// does not know at all (a QuickTime video, an MP3 without tags) go by the
+// extension, as a path or a URL would.
 func sniffType(head []byte, name string) string {
 	kind := http.DetectContentType(head)
-	generic := kind == "application/octet-stream" || strings.HasPrefix(kind, "text/plain") || kind == "application/zip"
-	if generic {
-		if byExt := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); byExt != "" {
-			return byExt
-		}
+	unknown := kind == "application/octet-stream"
+	if !unknown && !strings.HasPrefix(kind, "text/plain") && kind != "application/zip" {
+		return kind
 	}
-	return kind
+	byExt := mime.TypeByExtension(strings.ToLower(filepath.Ext(name)))
+	if byExt == "" {
+		return kind
+	}
+	if !unknown && (strings.HasPrefix(byExt, "image/") || strings.HasPrefix(byExt, "video/") || strings.HasPrefix(byExt, "audio/")) {
+		return kind
+	}
+	return byExt
 }
 
 // uploadName is a safe name for an upload (it becomes a file name on the
@@ -512,13 +553,20 @@ func (s *Server) uploadInstead(ctx context.Context, src string) map[string]any {
 	if err != nil {
 		return toolError("%v", err)
 	}
-	cmd := "curl -sS --data-binary " + shellWord("@"+src) + " " + shellWord(s.baseFor(ctx)+UploadPath+"/"+token)
-	return textResult(map[string]any{
+	address := shellWord(s.baseFor(ctx) + UploadPath + "/" + token)
+	result := map[string]any{
 		"sent":    false,
-		"upload":  cmd,
+		"upload":  "curl -sS --data-binary " + shellWord("@"+src) + " " + address,
 		"next":    "nothing was sent: the server cannot read files on your computer. Run the upload command on the computer that has the file (in Windows PowerShell, as curl.exe); it prints a url like upload:…. Then call send_media_message again with that as url instead of the path. The command works once, within 15 minutes; the upload is kept for an hour. If you cannot run commands, the file has to be at an https URL on the internet instead.",
 		"expires": int(ticketTTL / time.Minute),
-	}, false)
+	}
+	if strings.Contains(src, "'") && !strings.HasPrefix(src, "/") {
+		// A Windows path with an apostrophe: PowerShell quotes it as ''
+		// where a POSIX shell (Git Bash) takes '\''.
+		result["upload_powershell"] = "curl.exe -sS --data-binary '@" + strings.ReplaceAll(src, "'", "''") + "' " + address
+		result["next"] = "nothing was sent: the server cannot read files on your computer. Run the upload command on the computer that has the file: upload_powershell in Windows PowerShell, upload in a POSIX shell such as Git Bash; it prints a url like upload:…. Then call send_media_message again with that as url instead of the path. The command works once, within 15 minutes; the upload is kept for an hour. If you cannot run commands, the file has to be at an https URL on the internet instead."
+	}
+	return textResult(result, false)
 }
 
 // ServeUpload answers POST /mcp/files, with the caller's credential, and
@@ -567,7 +615,7 @@ func (s *Server) ServeUpload(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	up, err := s.uploads.receive(owner, name, body)
+	up, err := s.uploads.receiveSized(owner, name, body, r.ContentLength)
 	switch {
 	case errors.Is(err, errUploadTooBig):
 		uploadJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": err.Error()})

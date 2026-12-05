@@ -3,8 +3,10 @@ package bridge
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -46,6 +48,7 @@ type fileKey struct {
 
 type draftUpload struct {
 	ref     string
+	sum     [sha256.Size]byte
 	expires time.Time
 }
 
@@ -123,7 +126,11 @@ func (u *uploader) upload(ctx context.Context, hint, path string, dry bool) (str
 	}
 	u.mu.Unlock()
 	if ok {
-		return cached.ref, nil
+		// Same path, size and time can still be other content (a copy that
+		// kept the dates): the draft's upload is used only for the same bytes.
+		if sum, err := fileSum(path); err == nil && sum == cached.sum {
+			return cached.ref, nil
+		}
 	}
 
 	f, err := os.Open(path)
@@ -132,7 +139,8 @@ func (u *uploader) upload(ctx context.Context, hint, path string, dry bool) (str
 	}
 	defer f.Close()
 	endpoint := strings.TrimSuffix(u.opts.URL(), "/") + "/files?name=" + url.QueryEscape(filepath.Base(path))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, f)
+	hash := sha256.New()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, io.TeeReader(f, hash))
 	if err != nil {
 		return "", err
 	}
@@ -160,10 +168,27 @@ func (u *uploader) upload(ctx context.Context, hint, path string, dry bool) (str
 	}
 	if dry {
 		u.mu.Lock()
-		u.drafts[key] = draftUpload{ref: out.URL, expires: time.Now().Add(uploadCacheTTL)}
+		d := draftUpload{ref: out.URL, expires: time.Now().Add(uploadCacheTTL)}
+		hash.Sum(d.sum[:0])
+		u.drafts[key] = d
 		u.mu.Unlock()
 	}
 	return out.URL, nil
+}
+
+// fileSum is the SHA-256 of a file's content.
+func fileSum(path string) (sum [sha256.Size]byte, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return sum, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return sum, err
+	}
+	h.Sum(sum[:0])
+	return sum, nil
 }
 
 // toolError is a tools/call answer that failed, as the server writes one.

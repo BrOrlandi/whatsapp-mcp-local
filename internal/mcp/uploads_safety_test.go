@@ -232,9 +232,85 @@ func TestUncertainSends(t *testing.T) {
 		if res["isError"] != true || !strings.Contains(text, `"sent": "uncertain"`) || !strings.Contains(text, "get_chat_messages") {
 			t.Errorf("%v: %s", err, text)
 		}
+		// An edit is checked by the message's text, not by whether it is there.
+		edit := sendResultNext(nil, err, uncertainEditNext)
+		if text := edit["content"].([]any)[0].(map[string]any)["text"].(string); !strings.Contains(text, "get_message_context") || !strings.Contains(text, "old text") {
+			t.Errorf("an uncertain edit: %s", text)
+		}
 	}
 	res := sendResult(nil, errors.New("not connected to WhatsApp"))
 	if text := res["content"].([]any)[0].(map[string]any)["text"].(string); strings.Contains(text, "uncertain") {
 		t.Errorf("a definite failure reported as uncertain: %s", text)
+	}
+}
+
+// Uploads under way reserve their room first: at the same time they can
+// never take more than the limit on what waits to be sent.
+func TestUploadsReserveTheirRoom(t *testing.T) {
+	u := newUploads(t.TempDir())
+	u.total = maxPendingBytes - maxMedia + 1 // as if almost full
+	if _, err := u.receive("apikey:a", "a.txt", strings.NewReader("x")); !errors.Is(err, errUploadsFull) {
+		t.Errorf("an upload of unknown size with no room for 100 MiB: %v", err)
+	}
+	// A known size reserves only that, and the reservation ends with it.
+	up, err := u.receiveSized("apikey:a", "a.txt", strings.NewReader("hello"), 5)
+	if err != nil || up.size != 5 || u.reserved != 0 {
+		t.Fatalf("an upload of known size: %v %v, %d still reserved", up, err, u.reserved)
+	}
+	// Two at once, each of unknown size, when there is room for one.
+	u.total = maxPendingBytes - maxMedia - 10
+	block := make(chan struct{})
+	started := make(chan struct{})
+	go func() {
+		_, _ = u.receive("apikey:b", "b.txt", io.MultiReader(strings.NewReader("x"), &waitReader{started: started, release: block}))
+	}()
+	<-started
+	if _, err := u.receive("apikey:c", "c.txt", strings.NewReader("y")); !errors.Is(err, errUploadsFull) {
+		t.Errorf("a second upload passed while the first holds the room: %v", err)
+	}
+	close(block)
+}
+
+type waitReader struct {
+	started, release chan struct{}
+	once             sync.Once
+}
+
+func (w *waitReader) Read(p []byte) (int, error) {
+	w.once.Do(func() { close(w.started) })
+	<-w.release
+	return 0, io.EOF
+}
+
+// A sent upload is forgotten before anything else can claim it: no claim
+// ever gets a file that is being deleted.
+func TestASentUploadCannotBeClaimedAgain(t *testing.T) {
+	u := newUploads(t.TempDir())
+	for i := 0; i < 50; i++ {
+		up, err := u.receive("apikey:a", "a.png", strings.NewReader("\x89PNG\r\n\x1a\nxxxx"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref := uploadRef + up.id
+		if _, err := u.claim("apikey:a", ref); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); u.release(up.id, true) }()
+		var got *upload
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 100; j++ {
+				if f, err := u.claim("apikey:a", ref); err == nil {
+					got = f
+					return
+				}
+			}
+		}()
+		wg.Wait()
+		if got != nil {
+			t.Fatalf("a sent upload was claimed again: %v", got)
+		}
 	}
 }

@@ -105,6 +105,19 @@ func TestTheBridgeUploadsALocalFile(t *testing.T) {
 		t.Errorf("not sent from the upload:\n%s", b)
 	}
 
+	// A draft, then other bytes put in the file with the same size and time
+	// (a copy that kept the dates): the send uploads the new content.
+	_ = run(call(5, file, true))
+	info, _ := os.Stat(file)
+	_ = os.WriteFile(file, append([]byte("\xff\xd8\xff\xe0"), bytes.Repeat([]byte{8}, 5000)...), 0o600)
+	_ = os.Chtimes(file, info.ModTime(), info.ModTime())
+	if sent := run(call(6, file, false))[0]; sent["isError"] == true {
+		t.Fatalf("the send after the file changed: %v", sent)
+	}
+	if n := uploads.Load(); n != 3 {
+		t.Errorf("a changed file was sent from the draft's upload: %d uploads, want 3", n)
+	}
+
 	// A file that is not there is answered by the bridge itself; a URL goes
 	// through untouched.
 	res := run(call(3, filepath.Join(t.TempDir(), "nada.png"), false), call(4, "http://example.com/a.png", false))

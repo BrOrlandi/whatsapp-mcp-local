@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -139,6 +140,11 @@ func TestAnAgentOutsideUploadsAFileAndSendsIt(t *testing.T) {
 			t.Errorf("the upload command for %s: %v", p, res)
 		}
 	}
+	// A Windows path with an apostrophe also gets a command PowerShell can
+	// read, which quotes it as '' and not as a POSIX shell does.
+	if res, _ := sendMediaCall(t, h, key, `C:\Users\ana\it's.png`, false); !strings.Contains(fmt.Sprint(res["upload_powershell"]), `curl.exe -sS --data-binary '@C:\Users\ana\it''s.png' `) {
+		t.Errorf("the PowerShell command for a path with an apostrophe: %v", res)
+	}
 	if res, isErr := sendMediaCall(t, h, key, "foto.png", false); !isErr || !strings.Contains(res["error"].(string), "full path") {
 		t.Errorf("a relative path from outside: %v", res)
 	}
@@ -261,9 +267,14 @@ func TestALocalUploadTakesTheToken(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var answer map[string]any
+		jsonErr := json.NewDecoder(resp.Body).Decode(&answer)
 		resp.Body.Close()
 		if resp.StatusCode != want {
 			t.Errorf("token %q: %d, want %d", token, resp.StatusCode, want)
+		}
+		if want == http.StatusUnauthorized && (jsonErr != nil || answer["error"] == nil) {
+			t.Errorf("token %q: the refusal is not {\"error\": …} JSON: %v %v", token, answer, jsonErr)
 		}
 	}
 }

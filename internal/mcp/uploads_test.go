@@ -40,6 +40,22 @@ func TestUploadNames(t *testing.T) {
 	if got := sniffType([]byte("\x89PNG\r\n\x1a\n...."), "fake.pdf"); got != "image/png" {
 		t.Errorf("a PNG named .pdf: %s", got)
 	}
+	// Text or a zip is never a picture, video or audio by its name; bytes
+	// the sniffer does not know go by the extension, as a path would.
+	for name, want := range map[string]string{"foto.jpg": "text/plain; charset=utf-8", "voz.ogg": "text/plain; charset=utf-8", "notas.csv": "text/csv; charset=utf-8"} {
+		if got := sniffType([]byte("hello, world"), name); got != want {
+			t.Errorf("text named %s: %s, want %s", name, got, want)
+		}
+	}
+	if got := sniffType([]byte("PK\x03\x04...."), "video.mp4"); got != "application/zip" {
+		t.Errorf("a zip named .mp4: %s", got)
+	}
+	if got := sniffType([]byte("\x00\x00\x00\x14ftypqt  "), "filme.mov"); got != "video/quicktime" {
+		t.Errorf("a QuickTime video: %s", got)
+	}
+	if fitsType("image", sniffType([]byte("hello"), "foto.jpg")) {
+		t.Error("text named foto.jpg fits as an image")
+	}
 	// A name without an extension gets the content's, whatever the
 	// system's table holds.
 	if got := uploadName("foto", sniffType([]byte("\xff\xd8\xff\xe0...."), "foto")); got != "foto.jpg" {
