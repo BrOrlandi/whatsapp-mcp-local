@@ -29,7 +29,7 @@ func TestUploadNames(t *testing.T) {
 		{"", "image/jpeg", "file.jpg"},
 		{"../../etc/passwd", "text/plain; charset=utf-8", "passwd.txt"},
 		{`C:\x\..\relatorio final.pdf`, "application/pdf", "relatorio_final.pdf"},
-		{"-rf", "application/octet-stream", "rf.bin"},
+		{"-rf", "application/octet-stream", "rf"},
 		{"..", "image/png", "download.png"},
 	} {
 		if got := uploadName(c.name, c.kind); got != c.want {
@@ -40,8 +40,10 @@ func TestUploadNames(t *testing.T) {
 	if got := sniffType([]byte("\x89PNG\r\n\x1a\n...."), "fake.pdf"); got != "image/png" {
 		t.Errorf("a PNG named .pdf: %s", got)
 	}
-	if got := sniffType([]byte("PK\x03\x04...."), "planilha.xlsx"); !strings.Contains(got, "spreadsheet") {
-		t.Errorf("an xlsx: %s", got)
+	// A name without an extension gets the content's, whatever the
+	// system's table holds.
+	if got := uploadName("foto", sniffType([]byte("\xff\xd8\xff\xe0...."), "foto")); got != "foto.jpg" {
+		t.Errorf("a JPEG without an extension: %s", got)
 	}
 }
 

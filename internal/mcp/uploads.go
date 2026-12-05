@@ -393,6 +393,11 @@ func (u *uploads) remove(id string) {
 // a sticker is checked as WebP on its own.
 func fitsType(as, kind string) bool {
 	base, _, _ := strings.Cut(kind, ";")
+	if base == "application/octet-stream" {
+		// Content the sniffer does not know (a QuickTime video, an MP3
+		// without tags, AAC) goes through, as from a path or a URL.
+		return true
+	}
 	switch as {
 	case "image":
 		return strings.HasPrefix(base, "image/")
@@ -460,18 +465,20 @@ func displayName(name string) string {
 	return clean
 }
 
+// extensions are the ones given to a name without one, by its content's
+// type: fixed here, since the system's own table differs from one computer
+// to another (a slim container has none).
+var extensions = map[string]string{
+	"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "image/bmp": ".bmp",
+	"video/mp4": ".mp4", "video/webm": ".webm", "video/avi": ".avi",
+	"audio/mpeg": ".mp3", "audio/wave": ".wav", "audio/aiff": ".aiff", "audio/basic": ".au", "audio/midi": ".mid",
+	"application/ogg": ".ogg", "application/pdf": ".pdf", "application/zip": ".zip", "text/plain": ".txt",
+	"text/html": ".html", "text/xml": ".xml", "application/json": ".json",
+}
+
 func extensionFor(kind string) string {
 	base, _, _ := strings.Cut(kind, ";")
-	switch base {
-	case "image/jpeg":
-		return ".jpg"
-	case "text/plain":
-		return ".txt"
-	}
-	if exts, _ := mime.ExtensionsByType(base); len(exts) > 0 {
-		return exts[0]
-	}
-	return ""
+	return extensions[base]
 }
 
 // clientPath reports whether a send's source is a path on the agent's own

@@ -211,6 +211,7 @@ func TestTheContentFitsTheType(t *testing.T) {
 		{"image", "image/png", true}, {"image", "application/pdf", false}, {"video", "video/mp4", true},
 		{"video", "image/jpeg", false}, {"audio", "video/mp4", true}, {"audio", "application/ogg", true},
 		{"audio", "text/plain; charset=utf-8", false}, {"document", "application/x-msdownload", true},
+		{"video", "application/octet-stream", true}, {"audio", "application/octet-stream", true}, {"image", "application/pdf", false},
 	} {
 		if got := fitsType(c.as, c.kind); got != c.ok {
 			t.Errorf("%s as %s: %v", c.kind, c.as, got)

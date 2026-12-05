@@ -103,7 +103,7 @@ func (u *uploader) upload(ctx context.Context, hint, path string, dry bool) (str
 	if err != nil {
 		return "", fmt.Errorf("cannot read %s on this computer: %v", path, err)
 	}
-	if info.IsDir() || info.Size() > maxUpload {
+	if !info.Mode().IsRegular() || info.Size() > maxUpload {
 		return "", fmt.Errorf("%s is not a file of at most 100 MiB", path)
 	}
 	key := fileKey{path, info.Size(), info.ModTime()}

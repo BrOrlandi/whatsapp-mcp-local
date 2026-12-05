@@ -102,6 +102,7 @@ comando que sobe o arquivo.
 | Ler o arquivo de volta, ou de um caminho qualquer do servidor | Nada serve os arquivos; quem é de fora continua sem poder dar um caminho do servidor; as respostas trocam a pasta `uploads/` por um nome curto |
 | Encher o disco | Os limites acima; um arquivo interrompido é apagado na hora |
 | Envio em dobro (tentativa automática, corrida) | Nada reenvia sozinho; envio incerto é marcado como tal; um envio por vez por arquivo |
+| A ponte manda para o servidor um arquivo do computador que a IA nomeou (uma instrução escondida numa mensagem pode pedir um arquivo sensível) | É o mesmo risco que o app já tem no próprio computador, onde o `send_media_message` lê qualquer caminho ([plano-seguranca.md](plano-seguranca.md#arquivos-que-podem-ser-enviados)): a ponte só sobe arquivos comuns, até 100 MiB, só para o servidor configurado nela, e o arquivo só sai para o WhatsApp no envio. Uma lista de pastas permitidas, para os dois casos, está em aberto nesse plano |
 | Segredos e conteúdo no log | O log de diagnóstico guarda só tamanho e tipo; o `url` das chamadas fica de fora; o endereço de uso único aparece como `/mcp/files/…` |
 
 Permissões: a pasta de cada arquivo é `0700` e o arquivo, `0600`, do usuário do

@@ -311,6 +311,27 @@ func TestServerMode(t *testing.T) {
 		if isErr || draft["bytes"] != float64(len(png)) || draft["file"] != "foto.png" {
 			t.Fatalf("the draft of the upload: %v", res)
 		}
+		// Media the content sniffer does not know (a QuickTime video, an MP3
+		// without tags) still goes as what it is, on a server with no system
+		// table of types; a PDF does not go as a picture.
+		for _, c := range []struct {
+			name, as string
+			body     []byte
+			ok       bool
+		}{
+			{"clip.mov", "video", append([]byte("\x00\x00\x00\x14ftypqt  "), bytes.Repeat([]byte{0}, 64)...), true},
+			{"a.mp3", "audio", append([]byte("\xff\xfb\x90\x44"), bytes.Repeat([]byte{0}, 64)...), true},
+			{"x.pdf", "image", []byte("%PDF-1.4 not a picture"), false},
+		} {
+			code, up := s.upload("/mcp/files?name="+c.name, key, c.body)
+			if code != http.StatusCreated {
+				t.Fatalf("%s: %d %v", c.name, code, up)
+			}
+			res, isErr := s.call(key, "send_media_message", map[string]any{"to": "+55 11 90000-0001", "type": c.as, "url": up["url"], "dry_run": true})
+			if isErr == c.ok {
+				t.Errorf("%s as %s: %v", c.name, c.as, res)
+			}
+		}
 		// A path on the agent's computer: a one-time address to upload it.
 		res, isErr = s.call(key, "send_media_message", map[string]any{"to": "+55 11 90000-0001", "type": "document", "url": "/home/ana/nota.pdf"})
 		cmd, _ := res["upload"].(string)
