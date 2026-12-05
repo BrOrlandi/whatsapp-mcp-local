@@ -14,6 +14,10 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   prévia continua indo como antes. A ferramenta `send_text_message` ganhou a
   opção `link_preview`, e o rascunho de teste (`dry_run`) mostra quando a
   prévia vai desligada. Obrigado, @leandrocosta91 (#21).
+- **Áudio como mensagem de voz.** O `send_media_message` aceita
+  `voice_note: true` num áudio OGG/Opus, e ele chega como um áudio gravado
+  no celular (com a onda e o player de voz), não como um arquivo de áudio.
+  Outro formato é recusado com uma mensagem clara, também no `dry_run`.
 
 ### Mudado
 
