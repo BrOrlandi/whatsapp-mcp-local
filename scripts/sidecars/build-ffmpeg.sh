@@ -52,6 +52,10 @@ fi
 make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" >"$WORK/make.log" 2>&1 || { tail -20 "$WORK/make.log" >&2; exit 1; }
 bin=ffmpeg
 [ -n "$CROSS" ] && bin=ffmpeg.exe
-"${CROSS}strip" "$bin" 2>/dev/null || strip "$bin" 2>/dev/null || true
+if [ -n "$CROSS" ]; then
+  "${CROSS}strip" "$bin" # the system's strip does not read Windows programs
+else
+  strip "$bin" 2>/dev/null || true
+fi
 cp "$bin" "$OUT/"
 ls -l "$OUT/$bin"

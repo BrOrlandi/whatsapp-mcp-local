@@ -77,6 +77,11 @@ cmake --build "$WORK/build" --config Release -j "$(getconf _NPROCESSORS_ONLN 2>/
 bin="whisper-cli"
 [ "${WHISPER_CROSS_WINDOWS:-}" = "1" ] && bin="whisper-cli.exe"
 cp "$WORK/build/bin/$bin" "$OUT/"
-strip "$OUT/$bin" 2>/dev/null || true
+if [ "${WHISPER_CROSS_WINDOWS:-}" = "1" ]; then
+  # The system's strip does not read Windows programs; this one must work.
+  x86_64-w64-mingw32-strip "$OUT/$bin"
+else
+  strip "$OUT/$bin" 2>/dev/null || true
+fi
 cp "$src/LICENSE" "$OUT/whisper.cpp-LICENSE.txt"
 ls -l "$OUT/$bin"
