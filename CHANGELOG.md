@@ -4,7 +4,7 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), com versões em
 [SemVer](https://semver.org/lang/pt-BR/).
 
-## [Não lançado]
+## [1.9.7] - 2026-12-05
 
 ### Mudado
 
@@ -55,13 +55,17 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   Configurações ou qualquer aba) com as animações do GNOME ligadas, desde a
   1.9.6. A transição entre as páginas fica desligada só no app do Linux; no
   macOS, no Windows e no navegador ela continua. Obrigado ao Lucas Ogawa, que
-  achou a causa e mandou a correção.
+  achou a causa e mandou a correção (#15).
 - No Linux, o app podia fechar sozinho ao abrir ou quando o estado da
   conexão mudava, por atualizar o menu do ícone da bandeja fora de hora.
 - O servidor de transcrição (`whatsapp-mcp transcription serve`) rodando na
   imagem Docker falhava em todo áudio, com "stat /data/tmp". Agora transcreve
   sem configuração extra; até a 1.9.6, o contorno é `TMPDIR=/tmp` no
   contêiner ([Servidor de transcrição](docs/servidor-de-transcricao.md)).
+- Um erro ao abrir uma página do painel não fecha mais o app: a janela mostra
+  "Esta página não abriu", com um link de volta ao painel.
+- No Windows, testar um webhook cujo programa não está rodando passa a dizer
+  que nenhum programa respondeu, em vez de um erro genérico.
 
 Inclui o wacli 0.26.1.
 
@@ -792,6 +796,7 @@ A primeira versão do WhatsApp MCP como app.
 
 Inclui o wacli 0.20.0.
 
+[1.9.7]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.9.7
 [1.9.6]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.9.6
 [1.9.5]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.9.5
 [1.8.0]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.8.0
