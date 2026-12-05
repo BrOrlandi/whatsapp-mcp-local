@@ -11,6 +11,8 @@
 // session.db-journal makes a read-only auth status fail until a writable one
 // runs, LEAVE_JOURNAL makes auth leave one after the link. PHONE is the
 // number auth status reports; PAIR_AS makes auth link that number.
+// SEND_UNREADABLE makes send file answer half a reply, as a send that may
+// have gone out without its confirmation.
 package main
 
 import (
@@ -53,6 +55,11 @@ func main() {
 			fail("store is locked")
 		}
 		record("delegated")
+		if args[1] == "file" && exists("SEND_UNREADABLE") {
+			// A send whose answer never comes back whole: it may have gone.
+			fmt.Println(`{"success":true,"data":{"id":`)
+			return
+		}
 		reply(map[string]any{"ok": true})
 	case "messages forward", "messages delete", "messages revoke", "groups participants", "groups leave", "groups rename", "groups invite":
 		if locked() {

@@ -28,6 +28,9 @@ type Options struct {
 	// NotRunning is the error a client gets when nothing answers, written
 	// for the model to relay: how to start the daemon.
 	NotRunning string
+	// UploadFiles is set for a server on another computer: a file on this
+	// one that a send names is uploaded to it first (upload.go).
+	UploadFiles bool
 }
 
 // Run copies newline-delimited JSON-RPC from in to the daemon, and the
@@ -46,6 +49,7 @@ func Run(ctx context.Context, opts Options, in io.Reader, out io.Writer) error {
 	// request so the daemon can tell which app a call came from.
 	var client atomic.Value
 	client.Store("bridge:unknown")
+	up := &uploader{client: httpClient, opts: opts, drafts: map[fileKey]draftUpload{}}
 
 	var wg sync.WaitGroup
 	scanner := bufio.NewScanner(in)
@@ -62,6 +66,16 @@ func Run(ctx context.Context, opts Options, in io.Reader, out io.Writer) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			if opts.UploadFiles {
+				var answer []byte
+				if line, answer = up.rewrite(ctx, hint, line); answer != nil {
+					write(answer)
+					return
+				}
+				if line == nil {
+					return
+				}
+			}
 			if resp := forward(ctx, httpClient, opts, hint, line); resp != nil {
 				write(resp)
 			}

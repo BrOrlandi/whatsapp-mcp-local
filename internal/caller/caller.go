@@ -53,6 +53,9 @@ const (
 	Media Access = "media"
 	// Health is the health report.
 	Health Access = "health"
+	// Upload is the one-time upload address a send hands an agent outside
+	// for a file on its computer.
+	Upload Access = "upload"
 )
 
 // Rules are the paid version's limits on a connection: which tools it may
@@ -114,9 +117,10 @@ func (c Caller) May(a Access) bool {
 		return c.Kind == Local
 	case MCP:
 		return c.Kind == Local || c.Kind == OAuth || c.Kind == APIKey
-	case Media:
-		// A media link's own secret is its credential: on the public
-		// listener, anyone holding a live one may open it.
+	case Media, Upload:
+		// A media link's or an upload address's own secret is its
+		// credential: on the public listener, anyone holding a live one may
+		// use it.
 		return c.Kind == Local || c.Kind == Panel || c.Kind == OAuth || c.Kind == APIKey || c.Kind == Anonymous
 	case Health:
 		return c.Kind == Local || c.Kind == Panel || c.Kind == OAuth || c.Kind == APIKey

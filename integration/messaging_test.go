@@ -5,6 +5,7 @@ package integration
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"os"
 	"strings"
@@ -162,6 +163,18 @@ afconvert -f m4af -d aac audio.aiff audio.m4a; rm -f audio.aiff; ls`
 		return d.event == "message" && str(d.body, "message.id") == imgID && str(d.body, "message.media.type") == "image"
 	})
 	send("send_media_message", obj{"to": to, "type": "document", "url": media + "/documento.txt", "filename": "teste.txt", "caption": label})
+	// A file uploaded to the app (as an agent outside does), sent by its
+	// reference, then gone.
+	code, out := a.do("POST", "/mcp/files?name=enviado.txt", label+" upload")
+	var up obj
+	if code != http.StatusCreated || json.Unmarshal(out, &up) != nil || !strings.HasPrefix(str(up, "url"), "upload:") {
+		t.Errorf("upload: %d %s", code, clip(out))
+	} else {
+		send("send_media_message", obj{"to": to, "type": "document", "url": str(up, "url"), "caption": label + " upload"})
+		if _, isErr := a.tryCall("send_media_message", obj{"to": to, "type": "document", "url": str(up, "url"), "dry_run": true}); !isErr {
+			t.Error("an upload was still there after it was sent")
+		}
+	}
 	audioID := send("send_media_message", obj{"to": to, "type": "audio", "url": media + "/audio.m4a"})
 
 	dl := a.call("download_media", obj{"message_id": imgID, "chat_jid": chat, "link": true})

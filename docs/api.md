@@ -53,6 +53,7 @@ precisar da janela. O app e a versão de linha de comando têm a mesma API; só
 | `GET /api/media` | Quanto ocupam os arquivos que as ferramentas baixaram: por tipo, por conversa, repetidos |
 | `POST /api/media/retention` | Por quantos dias guardar os arquivos baixados: `{"days": 30}`, ou `0` para guardar sempre |
 | `POST /api/media/purge` | Apaga os arquivos baixados (`{"what": "media"}`, opcionalmente só os de mais de `older_than_days`) ou as exportações (`{"what": "exports"}`) |
+| `POST /mcp/files` | Recebe um arquivo para enviar (o corpo do pedido, ou o arquivo de um formulário; `?name=` dá o nome) e devolve a referência `upload:…` para o `url` do `send_media_message`. Pede o token, quando há um, como o `/mcp`. Aqui, no próprio computador, um caminho já basta; é o caminho de quem chega pelo [modo servidor](servidor.md#enviar-arquivos) |
 | `GET /health` | O relatório de saúde completo; responde 503 quando algo falha |
 | `GET /healthz` | Só diz que o processo está de pé |
 

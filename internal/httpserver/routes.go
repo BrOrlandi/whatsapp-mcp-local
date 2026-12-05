@@ -18,7 +18,11 @@ var routeAccess = map[string]caller.Access{
 	// The MCP and what it hands out.
 	"/mcp":    caller.MCP,
 	"/media/": caller.Media,
-	"/health": caller.Health,
+	// Uploading a file to send: with the MCP's credential, or at a
+	// one-time address whose secret is the credential.
+	"POST /mcp/files":          caller.MCP,
+	"POST /mcp/files/{ticket}": caller.Upload,
+	"/health":                  caller.Health,
 	// Liveness, static files and icons carry no data.
 	"/healthz":                  caller.Open,
 	"GET /assets/i18n.js":       caller.Open,

@@ -14,6 +14,7 @@ import (
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/caller"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/httpserver"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/i18n"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/mcp"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/state"
 )
 
@@ -62,6 +63,9 @@ type Server struct {
 	// mediaLink reports whether a /media/ path is a live link, which its
 	// own secret opens.
 	mediaLink func(path string) bool
+	// uploadTicket reports whether a /mcp/files/ path is a live one-time
+	// upload address, which its own secret opens.
+	uploadTicket func(path string) bool
 	// phone is the paired number's digits, which the consent page shows
 	// masked; nil or empty, it says no number is connected.
 	phone func(ctx context.Context) string
@@ -108,6 +112,10 @@ func (s *Server) Logins(ctx context.Context) ([]state.Connection, error) {
 // UseMediaLinks lets a download_media link through by its own secret.
 func (s *Server) UseMediaLinks(live func(path string) bool) { s.mediaLink = live }
 
+// UseUploadTickets lets an upload through a one-time address by its own
+// secret.
+func (s *Server) UseUploadTickets(live func(path string) bool) { s.uploadTicket = live }
+
 // UsePhone tells the consent page which number it gives access to: phone
 // returns its digits, empty while none is paired. The page shows it masked.
 func (s *Server) UsePhone(phone func(ctx context.Context) string) { s.phone = phone }
@@ -145,7 +153,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Every body is bounded before anything reads it; the routes read what
 	// they need (a form, a JSON-RPC message) within the server's read
 	// timeout, which does not cut a long tool call short.
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	// An upload carries a file up to WhatsApp's limit; nothing reads it
+	// before its key, token or one-time address is checked.
+	limit := int64(maxBody)
+	if r.Method == http.MethodPost && (r.URL.Path == mcp.UploadPath || strings.HasPrefix(r.URL.Path, mcp.UploadPath+"/")) {
+		limit = mcp.MaxUploadBody
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	// Whoever this is, it is not local: the caller is set here, before any
 	// route runs, and a request with no credential is anonymous.
 	who := caller.Caller{Kind: caller.Anonymous, Origin: s.cfg.Origin}
@@ -233,7 +247,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.routes.ServeHTTP(w, r)
 		return
 	}
-	if r.URL.Path == "/mcp" {
+	if r.URL.Path == "/mcp" || r.URL.Path == mcp.UploadPath {
 		s.challenge(w, false)
 		return
 	}
@@ -257,6 +271,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// A download_media link: its own secret, random and short-lived,
 		// is the credential.
 		s.routes.ServeHTTP(w, r)
+	case classified && access == caller.Upload && s.uploadTicket != nil && r.Method == http.MethodPost && s.uploadTicket(r.URL.Path):
+		// A one-time upload address, handed out by a send to the agent
+		// that asked: its own secret is the credential.
+		s.routes.ServeHTTP(w, r)
+	case classified && access == caller.Upload && r.Method == http.MethodPost:
+		// One expired, already used or made up: the agent is told what to
+		// do, not to sign in.
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "this upload address expired or was already used: call send_media_message with the path again for a new one"})
 	case classified && access == caller.PanelAccess && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 		!strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/diagnostico/"):
 		http.Redirect(w, r, LoginPath+"?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
@@ -339,6 +361,9 @@ func (s *Server) AcceptEarlierKeys() { s.earlierKeys.Store(true) }
 func logPath(p string) string {
 	if strings.HasPrefix(p, "/media/") {
 		return "/media/…"
+	}
+	if strings.HasPrefix(p, mcp.UploadPath+"/") {
+		return mcp.UploadPath + "/…"
 	}
 	return truncate(p, 40)
 }
