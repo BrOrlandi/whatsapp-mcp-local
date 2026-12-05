@@ -120,7 +120,7 @@ pode não estar mais lá: nesse caso o erro explica isso, e
 | Etapa | Programa | O que faz |
 |---|---|---|
 | conversão | `ffmpeg` | transforma o Ogg Opus do WhatsApp em WAV 16 kHz mono, o formato que o whisper.cpp lê |
-| transcrição | `whisper-cli` (whisper.cpp) | roda o modelo com `-l auto` (ou o idioma pedido) e `--prompt` com o contexto do nível escolhido: na GPU do Mac (Metal) ou no processador, com todos os núcleos menos um |
+| transcrição | `whisper-cli` (whisper.cpp) | roda o modelo com `-l auto` (ou o idioma pedido) e `--prompt` com o contexto do nível escolhido: na GPU do Mac (Metal), numa placa NVIDIA (CUDA, no Windows) ou no processador, com todos os núcleos menos um |
 | modelo | `ggml-large-v3-turbo-q5_0.bin` | Whisper large-v3-turbo quantizado, 574 MB, em `models/` na pasta de dados |
 
 Um áudio de cada vez: a GPU é compartilhada, então um segundo pedido espera o
@@ -192,7 +192,7 @@ transcrição local** (ou roda `whatsapp-mcp transcription install`):
 | Sistema | whisper-cli | Aceleração |
 |---|---|---|
 | macOS (universal) | compilado pelo projeto | Metal, na GPU |
-| Windows (amd64; no ARM, emulado) | compilado pelo projeto, cruzado com MinGW-w64, estático | CPU (AVX2) |
+| Windows (amd64; no ARM, emulado) | compilado pelo projeto, cruzado com MinGW-w64, estático; com placa NVIDIA e o runtime do Visual C++, o build oficial com CUDA | CPU (AVX2); CUDA com placa NVIDIA |
 | Linux (amd64 e arm64) | compilado pelo projeto, estático | CPU |
 
 Se o `whisper-cli` e o `ffmpeg` já estiverem instalados no computador (pelo
@@ -210,9 +210,16 @@ saía com 0xC0000135 (`STATUS_DLL_NOT_FOUND`) antes de escrever qualquer coisa
 de macOS e Linux: cruzado com MinGW-w64, estático, sem OpenMP, com AVX2/FMA/F16C
 (`scripts/sidecars/build-windows.sh`, a partir da
 [#20](https://github.com/BrOrlandi/whatsapp-mcp-local/pull/20)). Ele só importa
-DLLs do próprio Windows (`KERNEL32`, `ADVAPI32`, `msvcrt`). Não há mais pacote
-CUDA: o do `sidecars-1` tinha a mesma dependência, e quem tem placa NVIDIA
-recebe o de CPU.
+DLLs do próprio Windows (`KERNEL32`, `ADVAPI32`, `msvcrt`).
+
+O pacote CUDA continua o do `sidecars-1`, o build oficial, que precisa do
+runtime. Por isso o app só o escolhe (`sidecar.Candidates`) quando há placa
+NVIDIA (`nvidia-smi`) **e** o runtime do Visual C++ x64 em `System32`
+(`vcruntime140`, `vcruntime140_1`, `msvcp140`, `vcomp140`); senão, o de CPU.
+Se mesmo assim o motor CUDA não abre no teste, a instalação passa para o de
+CPU na hora. Ao atualizar, uma instalação CUDA que funciona continua CUDA, uma
+de CPU continua CPU (com o pacote novo), e uma CUDA que não abre (o runtime
+foi desinstalado) passa para o de CPU quando o app abre.
 
 O que fica, para um motor que não abre por outro motivo (um antivírus, um
 arquivo danificado):

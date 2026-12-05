@@ -24,6 +24,10 @@ ARCHIVES = {
     "transcription_linux_amd64.tar.gz": ("linux/amd64", "cpu"),
     "transcription_linux_arm64.tar.gz": ("linux/arm64", "cpu"),
     "transcription_windows_amd64.zip": ("windows/amd64", "cpu"),
+    # whisper.cpp's official CUDA build, from sidecars-1: it needs the Visual
+    # C++ runtime, and the app only takes it where that runtime is (see
+    # sidecar.Candidates). Nothing here builds it, so it is always --keep.
+    "transcription_windows_amd64_cuda.zip": ("windows/amd64/cuda", "cuda"),
 }
 
 args = sys.argv[1:]

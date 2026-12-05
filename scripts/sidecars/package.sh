@@ -9,12 +9,13 @@
 #   scripts/sidecars/package.sh windows amd64 <dir with whisper-cli.exe and ffmpeg.exe> <out-dir>
 #
 # For Windows, scripts/sidecars/build-windows.sh builds both programs and
-# runs this. There is no CUDA package since sidecars-2: the one of sidecars-1
-# was whisper.cpp's official build, which needs the Visual C++ runtime.
+# runs this. The CUDA package is not built here: the manifest keeps the one of
+# sidecars-1 (whisper.cpp's official build, which needs the Visual C++
+# runtime), and the app only takes it where that runtime is.
 set -euo pipefail
 os="$1" arch="$2" in="$3" out="$(mkdir -p "$4" && cd "$4" && pwd)"
 if [ -n "${5:-}" ]; then
-  echo "no package variant is built (CUDA was dropped in sidecars-2)" >&2
+  echo "no package variant is built here (the CUDA one is kept from sidecars-1)" >&2
   exit 1
 fi
 stage="$(mktemp -d)"

@@ -71,9 +71,10 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   programa só, sem nada a instalar à parte, como no Mac e no Linux. Quem já
   tinha instalado a transcrição recebe o programa novo sozinho ao atualizar o
   app, sem baixar o modelo de novo. Se o programa não abrir por outro motivo,
-  o card mostra o botão para instalar de novo, que o baixa outra vez. Não há
-  mais a versão para placas NVIDIA, que tinha o mesmo problema: todo Windows
-  transcreve pelo processador. Obrigado, @Christian-Sidak, que fez o pacote
+  o card mostra o botão para instalar de novo, que o baixa outra vez. Com
+  placa NVIDIA, a versão que usa a placa continua, onde o componente da
+  Microsoft está instalado; onde não está, o app usa a do processador.
+  Obrigado, @Christian-Sidak, que fez o pacote
   novo (#20). Fecha a [issue #14](https://github.com/BrOrlandi/whatsapp-mcp-local/issues/14).
 - **A conversa com a conta oficial do WhatsApp se chama "WhatsApp"**, como no
   celular, na lista de conversas do painel e para as ferramentas de IA. Antes

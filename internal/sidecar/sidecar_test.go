@@ -7,10 +7,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,9 +52,9 @@ func pin(t *testing.T, archive []byte) Package {
 		t.Fatal(err)
 	}
 	t.Setenv("WHATSAPP_MCP_SIDECARS", path)
-	old := hasNVIDIA
-	hasNVIDIA = func() bool { return false }
-	t.Cleanup(func() { hasNVIDIA = old })
+	old := HasNVIDIA
+	HasNVIDIA = func() bool { return false }
+	t.Cleanup(func() { HasNVIDIA = old })
 	return pkg
 }
 
@@ -123,5 +125,72 @@ func TestInstallReplacesAnOutdatedPackage(t *testing.T) {
 	_ = os.WriteFile(recordPath(data), raw, 0o644)
 	if !Outdated(data) {
 		t.Error("another archive by sha256 is not outdated")
+	}
+}
+
+// gpu sets what the computer has, for the CUDA package.
+func gpu(t *testing.T, nvidia, runtime bool) {
+	t.Helper()
+	n, r := HasNVIDIA, HasVCRuntime
+	HasNVIDIA = func() bool { return nvidia }
+	HasVCRuntime = func() bool { return runtime }
+	t.Cleanup(func() { HasNVIDIA, HasVCRuntime = n, r })
+}
+
+// The CUDA package is offered first only with an NVIDIA card and the Visual
+// C++ runtime it needs; the CPU one is always offered. A CUDA install stays
+// current while it can run, and is outdated once the card or the runtime is
+// gone.
+func TestCandidatesAndCUDA(t *testing.T) {
+	cpu := Package{URL: "https://example.com/sidecars-2/cpu.zip", SHA256: "aa", Accel: "cpu"}
+	cuda := Package{URL: "https://example.com/sidecars-1/cuda.zip", SHA256: "bb", Accel: "cuda"}
+	body, _ := json.Marshal(manifest{Version: "sidecars-2", Packages: map[string]Package{key(): cpu, key() + "/cuda": cuda}})
+	path := filepath.Join(t.TempDir(), "manifest.json")
+	if err := os.WriteFile(path, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WHATSAPP_MCP_SIDECARS", path)
+	data := t.TempDir()
+	_ = os.MkdirAll(Dir(data), 0o755)
+	record := func(p Package) {
+		raw, _ := json.Marshal(installed{URL: p.URL, SHA256: p.SHA256, Accel: p.Accel})
+		if err := os.WriteFile(recordPath(data), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	urls := func() (out []string) {
+		for _, p := range Candidates() {
+			out = append(out, p.Accel)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		nvidia, runtime bool
+		want            string
+		cudaOutdated    bool
+	}{
+		{true, true, "[cuda cpu]", false},
+		{true, false, "[cpu]", true},
+		{false, true, "[cpu]", true},
+		{false, false, "[cpu]", true},
+	} {
+		gpu(t, c.nvidia, c.runtime)
+		if got := fmt.Sprint(urls()); got != c.want {
+			t.Errorf("nvidia %v runtime %v: candidates %s, want %s", c.nvidia, c.runtime, got, c.want)
+		}
+		if first, _ := ForThisSystem(); first.Accel != strings.Trim(strings.Fields(c.want)[0], "[]") {
+			t.Errorf("nvidia %v runtime %v: first install takes %s", c.nvidia, c.runtime, first.Accel)
+		}
+		record(cuda)
+		if Outdated(data) != c.cudaOutdated {
+			t.Errorf("nvidia %v runtime %v: a CUDA install outdated %v", c.nvidia, c.runtime, !c.cudaOutdated)
+		}
+		record(cpu)
+		if Outdated(data) {
+			t.Errorf("nvidia %v runtime %v: the CPU install is outdated", c.nvidia, c.runtime)
+		}
+		if !IsInstalled(data, cpu) || IsInstalled(data, cuda) || InstalledAccel(data) != "cpu" {
+			t.Error("IsInstalled or InstalledAccel")
+		}
 	}
 }

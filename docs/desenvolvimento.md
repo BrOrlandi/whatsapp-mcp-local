@@ -190,6 +190,17 @@ os testes. O instalador do Windows não é assinado.
 
   e abrir https://whatsappmcp.com.br/download para ver a versão nova
   em todos os sistemas.
+- **Na 1.10, junto com a release: o site deixa de dizer que a transcrição não
+  funciona no Windows.** Só com a 1.10 publicada o Windows recebe o motor do
+  `sidecars-2` (#14, #20); antes disso o texto do site ainda vale. No mesmo
+  push da release (um push em `site/` publica o site na hora):
+  - [ ] `site/ajuda/transcricao/index.html`: a seção "No Windows";
+  - [ ] `site/en/download/index.html` e `site/es/download/index.html`: a linha
+    `os__req` do Windows sobre transcrever áudios;
+  - [ ] `site/ferramentas/index.html` (e `en`/`es`): o "no Windows, ainda não"
+    do `transcribe_audio`;
+  - [ ] `scripts/site-dados/ferramentas.json`: gerar de novo
+    (`scripts/site-telas.sh`), com a descrição nova do `transcribe_audio`.
 - **A imagem Docker do modo servidor:** o `scripts/release.sh` confere logo no
   começo, antes de compilar ou notarizar qualquer coisa, que o Docker está
   rodando e guarda imagens de duas plataformas (o armazenamento containerd).
@@ -235,11 +246,14 @@ os testes. O instalador do Windows não é assinado.
   `--keep` falta de pacote é erro. Programas de outro pacote que o fixado são
   trocados pelo app sozinho quando ele abre (`sidecar.Outdated`), então um
   pacote republicado igual, com outro endereço, faria todo mundo baixá-lo de
-  novo à toa. O `sidecars-2` só trouxe o Windows:
+  novo à toa. O `sidecars-2` só trouxe o Windows de CPU; o pacote CUDA, que
+  nada aqui compila, fica sempre o do `sidecars-1` (o build oficial, que
+  precisa do runtime do Visual C++: o app só o escolhe com placa NVIDIA e esse
+  runtime, e volta para o de CPU se ele não abrir):
 
   ```sh
   scripts/sidecars/manifest.py sidecars-2 pkg --keep transcription_darwin_universal.tar.gz \
-    transcription_linux_amd64.tar.gz transcription_linux_arm64.tar.gz
+    transcription_linux_amd64.tar.gz transcription_linux_arm64.tar.gz transcription_windows_amd64_cuda.zip
   ```
 
   Antes de publicar, `WAMCP_E2E_PACKAGES=pkg` testa a instalação e a

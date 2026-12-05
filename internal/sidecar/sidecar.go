@@ -74,25 +74,57 @@ func key() string {
 	return runtime.GOOS + "/" + runtime.GOARCH
 }
 
-// hasNVIDIA reports whether an NVIDIA driver is installed, for a CUDA build
-// of whisper on Windows; none is pinned since sidecars-2, whose CPU build
-// needs no runtime, so every Windows gets that one.
-var hasNVIDIA = func() bool { return platform.LookPath("nvidia-smi") != "" }
+// HasNVIDIA reports whether an NVIDIA driver is installed, for the CUDA
+// build of whisper, which only exists for Windows. A variable for tests.
+var HasNVIDIA = func() bool { return runtime.GOOS == "windows" && platform.LookPath("nvidia-smi") != "" }
 
-// ForThisSystem is the archive for this computer, if one is published: on
-// Windows with an NVIDIA card, the CUDA one.
-func ForThisSystem() (Package, bool) {
-	m, err := loadManifest()
-	if err != nil {
-		return Package{}, false
+// HasVCRuntime reports whether the Microsoft Visual C++ 2015-2022 runtime the
+// CUDA build needs is installed: that package is whisper.cpp's official
+// build (sidecars-1), which links it dynamically and uses its OpenMP. A
+// variable for tests.
+var HasVCRuntime = func() bool {
+	if runtime.GOOS != "windows" {
+		return false
 	}
-	if runtime.GOOS == "windows" && hasNVIDIA() {
-		if p, ok := m.Packages[key()+"/cuda"]; ok && p.URL != "" {
-			return p, true
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	for _, dll := range []string{"vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "vcomp140.dll"} {
+		if _, err := os.Stat(filepath.Join(root, "System32", dll)); err != nil {
+			return false
 		}
 	}
-	p, ok := m.Packages[key()]
-	return p, ok && p.URL != ""
+	return true
+}
+
+// Candidates are the archives that can run on this computer, best first: on
+// a Windows with an NVIDIA card and the Visual C++ runtime, the CUDA one,
+// then the CPU one, which needs nothing.
+func Candidates() []Package {
+	m, err := loadManifest()
+	if err != nil {
+		return nil
+	}
+	var out []Package
+	if HasNVIDIA() && HasVCRuntime() {
+		if p, ok := m.Packages[key()+"/cuda"]; ok && p.URL != "" {
+			out = append(out, p)
+		}
+	}
+	if p, ok := m.Packages[key()]; ok && p.URL != "" {
+		out = append(out, p)
+	}
+	return out
+}
+
+// ForThisSystem is the archive a first install of this computer takes, if
+// one is published.
+func ForThisSystem() (Package, bool) {
+	if c := Candidates(); len(c) > 0 {
+		return c[0], true
+	}
+	return Package{}, false
 }
 
 // Dir is where the programs are unpacked.
@@ -120,24 +152,49 @@ func readRecord(dataDir string) (installed, error) {
 	return rec, err
 }
 
-// Outdated reports whether the programs installed here came from another
-// archive than the one this version of the app pins for this computer: a
-// new sidecars-N release replaced them (on Windows, sidecars-2 replaced the
-// build that needed the Visual C++ runtime). Nothing installed, or nothing
-// pinned, is not outdated.
+// Outdated reports whether the programs installed here came from an archive
+// this version of the app no longer offers for this computer: a new
+// sidecars-N replaced it (on Windows, sidecars-2 replaced the CPU build that
+// needed the Visual C++ runtime), or it is the CUDA one on a computer that
+// cannot run it any more. Nothing installed, or nothing pinned, is not
+// outdated.
 func Outdated(dataDir string) bool {
 	rec, err := readRecord(dataDir)
 	if err != nil || rec.URL == "" {
 		return false
 	}
-	pkg, ok := ForThisSystem()
-	if !ok {
+	cands := Candidates()
+	if len(cands) == 0 {
 		return false
 	}
-	if rec.SHA256 != "" {
-		return !strings.EqualFold(rec.SHA256, pkg.SHA256)
+	for _, p := range cands {
+		if rec.is(p) {
+			return false
+		}
 	}
-	return rec.URL != pkg.URL
+	return true
+}
+
+// is says the record was installed from p: by the archive's sha256, or by
+// its address for an install from before 1.10.
+func (rec installed) is(p Package) bool {
+	if rec.SHA256 != "" {
+		return strings.EqualFold(rec.SHA256, p.SHA256)
+	}
+	return rec.URL == p.URL
+}
+
+// IsInstalled says the programs in bin/ came from p.
+func IsInstalled(dataDir string, p Package) bool {
+	rec, err := readRecord(dataDir)
+	return err == nil && rec.URL != "" && rec.is(p)
+}
+
+// InstalledAccel is how the installed programs run (cuda, cpu, metal), or
+// "" when none are installed.
+func InstalledAccel(dataDir string) string {
+	rec, _ := readRecord(dataDir)
+	return rec.Accel
 }
 
 func recordPath(dataDir string) string { return filepath.Join(Dir(dataDir), "manifest.json") }

@@ -141,3 +141,160 @@ func TestInstallAgainReplacesProgramsThatDoNotStart(t *testing.T) {
 		t.Errorf("after: %+v", st)
 	}
 }
+
+// pinCPUAndCUDA serves a CPU archive whose whisper-cli starts and a CUDA one
+// whose -h exits with cudaExit, pins both (CUDA as windows' "/cuda" entry
+// for this system), and sets what the computer has. It returns their URLs.
+func pinCPUAndCUDA(t *testing.T, cudaExit string, nvidia, vcRuntime bool) (cpu, cuda string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake programs are shell scripts")
+	}
+	archive := func(whisper string) []byte {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		for name, body := range map[string]string{"whisper-cli": whisper, "ffmpeg": "#!/bin/sh\n"} {
+			w, _ := zw.Create(name)
+			_, _ = w.Write([]byte(body))
+		}
+		_ = zw.Close()
+		return buf.Bytes()
+	}
+	files := map[string][]byte{
+		"/sidecars-2/cpu.zip":  archive("#!/bin/sh\necho cpu\n"),
+		"/sidecars-1/cuda.zip": archive("#!/bin/sh\nexit " + cudaExit + "\n"),
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(files[r.URL.Path]) }))
+	t.Cleanup(srv.Close)
+	entry := func(path, accel string) map[string]any {
+		sum := sha256.Sum256(files[path])
+		return map[string]any{"url": srv.URL + path, "sha256": hex.EncodeToString(sum[:]), "size": len(files[path]), "accel": accel}
+	}
+	key := runtime.GOOS + "/" + runtime.GOARCH
+	if runtime.GOOS == "darwin" {
+		key = "darwin/universal"
+	}
+	body, _ := json.Marshal(map[string]any{"version": "sidecars-2", "packages": map[string]any{
+		key: entry("/sidecars-2/cpu.zip", "cpu"), key + "/cuda": entry("/sidecars-1/cuda.zip", "cuda")}})
+	path := filepath.Join(t.TempDir(), "manifest.json")
+	if err := os.WriteFile(path, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WHATSAPP_MCP_SIDECARS", path)
+	n, r := sidecar.HasNVIDIA, sidecar.HasVCRuntime
+	sidecar.HasNVIDIA = func() bool { return nvidia }
+	sidecar.HasVCRuntime = func() bool { return vcRuntime }
+	t.Cleanup(func() { sidecar.HasNVIDIA, sidecar.HasVCRuntime = n, r })
+	on := selfTestOn
+	selfTestOn = true
+	t.Cleanup(func() { selfTestOn = on })
+	// Only what is installed here counts, not a whisper-cli on the PATH.
+	tools := systemTools
+	systemTools = func() sidecar.Tools { return sidecar.Tools{} }
+	t.Cleanup(func() { systemTools = tools })
+	return srv.URL + "/sidecars-2/cpu.zip", srv.URL + "/sidecars-1/cuda.zip"
+}
+
+// installedURL is the archive the programs in bin/ came from.
+func installedURL(t *testing.T, data string) string {
+	t.Helper()
+	raw, _ := os.ReadFile(filepath.Join(sidecar.Dir(data), "manifest.json"))
+	var rec struct {
+		URL string `json:"url"`
+	}
+	_ = json.Unmarshal(raw, &rec)
+	return rec.URL
+}
+
+// A first install with an NVIDIA card takes the CUDA engine; when it does
+// not start (the Visual C++ runtime is missing after all), the install moves
+// to the CPU one at once instead of stopping.
+func TestInstallFallsBackFromCUDAThatDoesNotStart(t *testing.T) {
+	cpu, _ := pinCPUAndCUDA(t, "1", true, true)
+	modelServer(t)
+	e := engine(t, true)
+	if err := e.installAll(context.Background()); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	if got := installedURL(t, e.data); got != cpu {
+		t.Errorf("installed %s, want the CPU archive", got)
+	}
+	if st := e.Status(); !st.Ready || st.Accel != "cpu" {
+		t.Errorf("status %+v", st)
+	}
+}
+
+// With the card and the runtime, a first install takes CUDA, and it stays.
+func TestInstallTakesCUDAThatStarts(t *testing.T) {
+	_, cuda := pinCPUAndCUDA(t, "0", true, true)
+	e := engine(t, true)
+	if err := e.installAll(context.Background()); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	if got := installedURL(t, e.data); got != cuda {
+		t.Errorf("installed %s, want CUDA", got)
+	}
+}
+
+// What an update does to an install, by what it is and what the computer
+// has: a working CUDA install stays CUDA; a CUDA one that no longer starts,
+// or whose runtime is gone, moves to the CPU archive; the CPU one of
+// sidecars-1 moves to the new CPU archive, never to CUDA.
+func TestUpgradeAndCUDA(t *testing.T) {
+	for _, c := range []struct {
+		name              string
+		cudaExit          string
+		nvidia, vcRuntime bool
+		installed         string // cuda, or old-cpu
+		want              string // cuda or cpu
+	}{
+		{"working CUDA stays", "0", true, true, "cuda", "cuda"},
+		{"CUDA that does not start moves to CPU", "1", true, true, "cuda", "cpu"},
+		{"CUDA without the runtime moves to CPU", "0", true, false, "cuda", "cpu"},
+		{"old CPU moves to new CPU, not CUDA", "0", true, true, "old-cpu", "cpu"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cpu, cuda := pinCPUAndCUDA(t, c.cudaExit, c.nvidia, c.vcRuntime)
+			hits := modelServer(t)
+			e := engine(t, false)
+			switch c.installed {
+			case "cuda":
+				installedAs(t, e.data, cuda, "cuda", c.cudaExit)
+			default:
+				installedAs(t, e.data, "https://github.com/BrOrlandi/whatsapp-mcp-local/releases/download/sidecars-1/transcription_windows_amd64.zip", "cpu", "1")
+			}
+			if e.UpgradeIfOutdated() {
+				if st := waitInstall(t, e); st.State != "done" {
+					t.Fatalf("upgrade: %+v", st)
+				}
+			}
+			want := map[string]string{"cuda": cuda, "cpu": cpu}[c.want]
+			if got := installedURL(t, e.data); got != want {
+				t.Errorf("installed %s, want %s", got, want)
+			}
+			if hits.Load() != 0 {
+				t.Errorf("the model was requested")
+			}
+			if st := e.Status(); st.Unavailable != "" {
+				t.Errorf("after: %+v", st)
+			}
+		})
+	}
+}
+
+// installedAs puts programs in bin/ as an install of url with this accel
+// left them (whisper-cli's -h exiting with exit), with a record of the
+// address only, as before 1.10 for sidecars-1, or as the CUDA one now is.
+func installedAs(t *testing.T, data, url, accel, exit string) {
+	t.Helper()
+	installedFrom(t, data, url, exit)
+	path := filepath.Join(sidecar.Dir(data), "manifest.json")
+	raw, _ := os.ReadFile(path)
+	var rec map[string]any
+	_ = json.Unmarshal(raw, &rec)
+	rec["accel"] = accel
+	raw, _ = json.Marshal(rec)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

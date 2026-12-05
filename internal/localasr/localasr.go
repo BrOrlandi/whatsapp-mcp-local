@@ -231,12 +231,13 @@ func (e *Engine) InstallNow(ctx context.Context, out io.Writer) error {
 func (e *Engine) Outdated() bool { return sidecar.Outdated(e.data) }
 
 // UpgradeIfOutdated replaces, in the background, programs installed from an
-// archive this version no longer pins, so an update of the app brings a new
-// sidecars-N without the person installing again. Only the programs: a
-// missing model is still fetched when the person installs. It says whether
-// it started.
+// archive this version no longer offers for this computer, so an update of
+// the app brings a new sidecars-N without the person installing again; and
+// it checks a CUDA engine, which needs the Visual C++ runtime, still starts,
+// moving to the CPU one when it does not. Only the programs: a missing model
+// is still fetched when the person installs. It says whether it started.
 func (e *Engine) UpgradeIfOutdated() bool {
-	if !e.Outdated() {
+	if !e.Outdated() && sidecar.InstalledAccel(e.data) != "cuda" {
 		return false
 	}
 	e.mu.Lock()
@@ -246,7 +247,6 @@ func (e *Engine) UpgradeIfOutdated() bool {
 	}
 	e.install = Install{State: "running", At: time.Now()}
 	e.mu.Unlock()
-	log.Printf("transcription: the installed programs are not the ones this version pins; replacing them")
 	go func() {
 		err := e.installPrograms(context.Background())
 		if err != nil {
@@ -263,37 +263,78 @@ func (e *Engine) UpgradeIfOutdated() bool {
 	return true
 }
 
-// installPrograms downloads the pinned archive into bin/ when the programs
-// are missing, failed, do not start here, or came from another archive, and
-// then tests them (on Windows).
+// installPrograms downloads an archive into bin/ when the programs are
+// missing, failed, do not start here, or came from an archive this version
+// no longer offers, and tests them (on Windows). It tries the candidates in
+// order (sidecar.Candidates, the kind already installed first, so an update
+// does not move a CPU install to the 660 MB CUDA one) and moves on when one
+// does not start: a CUDA engine without the Visual C++ runtime falls back to
+// the CPU one.
 func (e *Engine) installPrograms(ctx context.Context) error {
 	s := e.Status()
 	// Programs of ours that do not start here are fetched again: a copy
 	// damaged on disk, or one from before the archive was fixed. Programs
 	// the computer already had (Homebrew) are not ours to replace.
 	ours := s.Whisper != "" && filepath.Dir(s.Whisper) == sidecar.Dir(e.data)
-	if s.Whisper == "" || s.FFmpeg == "" || s.Install.Error != "" || (ours && s.Unavailable != "") || e.Outdated() {
-		pkg, ok := sidecar.ForThisSystem()
-		if !ok {
-			return errors.New(i18n.Tf("ainda não há transcrição local publicada para %s/%s", runtime.GOOS, runtime.GOARCH))
+	failing := ours && s.Unavailable != ""
+	if !(s.Whisper == "" || s.FFmpeg == "" || s.Install.Error != "" || failing || e.Outdated()) {
+		if s.Unavailable != "" {
+			return unavailableError(s.Unavailable)
 		}
-		e.setInstall(func(i *Install) {
-			i.Step, i.Downloaded, i.Total = i18n.T("Baixando o programa de transcrição"), 0, pkg.Size
+		return nil
+	}
+	accel := ""
+	if ours {
+		accel = sidecar.InstalledAccel(e.data)
+	}
+	order := installOrder(sidecar.Candidates(), accel, func(p sidecar.Package) bool { return failing && sidecar.IsInstalled(e.data, p) })
+	if len(order) == 0 {
+		return errors.New(i18n.Tf("ainda não há transcrição local publicada para %s/%s", runtime.GOOS, runtime.GOARCH))
+	}
+	for i, pkg := range order {
+		e.setInstall(func(in *Install) {
+			in.Step, in.Downloaded, in.Total = i18n.T("Baixando o programa de transcrição"), 0, pkg.Size
 		})
 		err := sidecar.Install(ctx, e.data, pkg, func(done, total int64) {
-			e.setInstall(func(i *Install) { i.Downloaded, i.Total = done, total })
+			e.setInstall(func(in *Install) { in.Downloaded, in.Total = done, total })
 		})
 		if err != nil {
 			return err
 		}
+		// The small package is tested before the large model is fetched:
+		// on a computer where the engine cannot run, the model would be
+		// 574 MB for nothing.
+		if s = e.Status(); s.Unavailable == "" {
+			return nil
+		}
+		if i+1 < len(order) {
+			log.Printf("transcription: the %s engine does not start here (%s); installing the %s one", pkg.Accel, s.Unavailable, order[i+1].Accel)
+		}
 	}
-	// The small package is tested before the large model is fetched: on a
-	// computer where the engine cannot run, the model would be 574 MB for
-	// nothing.
-	if s = e.Status(); s.Unavailable != "" {
-		return unavailableError(s.Unavailable)
+	return unavailableError(s.Unavailable)
+}
+
+// installOrder is the order to try the candidates in: those of the kind
+// already installed (accel) first, the rest as the manifest ranks them. The
+// installed archive that does not start (failed) is left out when there is
+// another to try, and tried again, last, when it is the only one.
+func installOrder(cands []sidecar.Package, accel string, failed func(sidecar.Package) bool) []sidecar.Package {
+	var same, other, again []sidecar.Package
+	for _, p := range cands {
+		switch {
+		case failed(p):
+			again = append(again, p)
+		case accel != "" && p.Accel == accel:
+			same = append(same, p)
+		default:
+			other = append(other, p)
+		}
 	}
-	return nil
+	out := append(same, other...)
+	if len(out) == 0 {
+		out = again
+	}
+	return out
 }
 
 func (e *Engine) installAll(ctx context.Context) error {

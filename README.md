@@ -218,7 +218,7 @@ Detalhes em [Transcrição](docs/transcricao.md#os-três-modos).
 - **Áudios viram texto no próprio computador, quando você pede.** Ative em
   *Configurações › Transcrição de áudio*: o app baixa o Whisper (cerca de 600 MB, uma vez) e transcreve
   sem o áudio sair da máquina, usando os nomes da conversa como contexto para
-  acertar como eles se escrevem. Com a GPU do Mac leva segundos; só com o
+  acertar como eles se escrevem. Com a GPU do Mac ou uma placa NVIDIA leva segundos; só com o
   processador (no Windows e no Linux), mais ou menos a duração do áudio, ou
   mais num computador antigo.
 - **O computador precisa estar ligado** para receber mensagens. Se ele ficar
