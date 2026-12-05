@@ -40,9 +40,10 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 
 ### Corrigido
 
-- Ao reconectar depois que o celular remove o dispositivo, o painel volta a
-  mostrar o QR code ou o código por telefone e preserva o histórico local.
-
+- **Conectar de novo depois que o celular remove o dispositivo.** O QR code
+  (ou o código por telefone) não aparecia mais e o painel dizia que a conexão
+  terminou sem completar; agora ele aparece e o histórico continua aqui.
+  Obrigado @mayconvicentini (#19).
 - **Servidor: os passos de conexão usam o endereço do servidor.** Vistos de
   fora do servidor, os passos de *Conectar MCP* mostravam o endereço interno
   (`127.0.0.1`), arquivos de dentro do servidor e um botão que não podia
