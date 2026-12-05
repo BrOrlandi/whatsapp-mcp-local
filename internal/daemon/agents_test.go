@@ -98,7 +98,7 @@ func accessToken(t *testing.T, h http.Handler, access string) string {
 }
 
 // An agent's credential, a valid API key or a valid OAuth access token,
-// reaches the MCP, its media links and the health report, and nothing of
+// reaches the MCP, its media links, its uploads and the health report, and nothing of
 // the panel. The Open routes and the public listener's own routes (sign-in,
 // OAuth) are the way in for everyone. The panel's session never reaches the
 // MCP.
@@ -110,7 +110,7 @@ func TestAgentCredentialsReachOnlyTheMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	credentials := map[string]string{"api key": key, "access token": accessToken(t, h, "full")}
-	reach := []string{"/mcp", "/media/", "/health"}
+	reach := []string{"/mcp", "/media/", "/health", "POST /mcp/files", "POST /mcp/files/{ticket}"}
 	own := append(append([]string{}, public.OwnRoutes...), public.OAuthRoutes...)
 	routes := append(append([]string{}, d.patterns...), own...)
 	checked := 0

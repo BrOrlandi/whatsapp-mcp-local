@@ -112,6 +112,21 @@ func RoutesWithPatterns(server *mcp.Server, opts Options) (*http.ServeMux, []str
 		_, _ = w.Write(response)
 	})
 	mux.Handle("/media/", require(caller.Media, server.Links()))
+	// Files an agent uploads to send: with the caller's credential, or at a
+	// one-time address a send handed it, whose secret is the credential.
+	mux.HandleFunc("POST "+mcp.UploadPath, func(w http.ResponseWriter, r *http.Request) {
+		if opts.Token != "" && caller.From(r.Context()).Kind == caller.Local && !validToken(r, opts.Token) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="whatsapp-mcp-local"`)
+			http.Error(w, "missing or wrong bearer token", http.StatusUnauthorized)
+			return
+		}
+		if !caller.From(r.Context()).May(caller.MCP) {
+			http.Error(w, "this connection does not reach the MCP", http.StatusForbidden)
+			return
+		}
+		server.ServeUpload(w, r)
+	})
+	mux.Handle("POST "+mcp.UploadPath+"/{ticket}", require(caller.Upload, http.HandlerFunc(server.ServeUpload)))
 	if opts.Register != nil {
 		opts.Register(mux)
 	}

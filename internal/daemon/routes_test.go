@@ -67,7 +67,7 @@ func TestEachRouteChecksItsCaller(t *testing.T) {
 	d := startWithHost(t)
 	waitSync(t, d, "connected")
 	refusedBy := map[caller.Access]caller.Kind{caller.PanelAccess: caller.OAuth, caller.MCP: caller.Panel,
-		caller.Media: "", caller.Health: ""}
+		caller.Media: "", caller.Upload: "", caller.Health: ""}
 	for _, p := range d.patterns {
 		access, _ := httpserver.RouteAccess(p)
 		kind, checked := refusedBy[access]
@@ -78,7 +78,7 @@ func TestEachRouteChecksItsCaller(t *testing.T) {
 		if !found {
 			method, path = "POST", p
 		}
-		path = strings.NewReplacer("{$}", "", "{tool}", "codex", "{jid}", "1@s.whatsapp.net", "{client}", "codex", "{id}", "1").Replace(path)
+		path = strings.NewReplacer("{$}", "", "{tool}", "codex", "{jid}", "1@s.whatsapp.net", "{client}", "codex", "{id}", "1", "{ticket}", "x").Replace(path)
 		if strings.HasSuffix(path, "/media/") {
 			path += "x"
 		}

@@ -17,11 +17,11 @@ func TestAContextWithoutACallerIsLocal(t *testing.T) {
 
 func TestWhatEachCallerReaches(t *testing.T) {
 	want := map[Kind]map[Access]bool{
-		Local:  {Open: true, PanelAccess: true, MCP: true, Media: true, Health: true},
-		Panel:  {Open: true, PanelAccess: true, MCP: false, Media: true, Health: true},
-		OAuth:  {Open: true, PanelAccess: false, MCP: true, Media: true, Health: true},
-		APIKey: {Open: true, PanelAccess: false, MCP: true, Media: true, Health: true},
-		"":     {Open: true, PanelAccess: false, MCP: false, Media: false, Health: false},
+		Local:  {Open: true, PanelAccess: true, MCP: true, Media: true, Upload: true, Health: true},
+		Panel:  {Open: true, PanelAccess: true, MCP: false, Media: true, Upload: true, Health: true},
+		OAuth:  {Open: true, PanelAccess: false, MCP: true, Media: true, Upload: true, Health: true},
+		APIKey: {Open: true, PanelAccess: false, MCP: true, Media: true, Upload: true, Health: true},
+		"":     {Open: true, PanelAccess: false, MCP: false, Media: false, Upload: false, Health: false},
 	}
 	for kind, accesses := range want {
 		for a, ok := range accesses {

@@ -38,6 +38,8 @@ type Server struct {
 	mediaDir  string
 	exportDir string
 	links     *mediaLinks
+	// uploads are the files agents uploaded to send (uploads.go).
+	uploads *uploads
 
 	historyMu sync.Mutex
 	history   *HistoryJob
@@ -153,7 +155,10 @@ type Config struct {
 	BaseURL    string
 	MediaDir   string
 	ExportDir  string
-	ASR        *localasr.Engine
+	// UploadDir keeps the files agents upload to send; it is emptied on
+	// start. Empty, a temporary folder is made when one is needed.
+	UploadDir string
+	ASR       *localasr.Engine
 	// Account says which number this server is. Accounts is how many
 	// numbers the app has; with more than one, the instructions name this
 	// one.
@@ -173,7 +178,7 @@ func New(c Config) *Server {
 		c.Logger = slog.Default()
 	}
 	return &Server{cli: c.CLI, supervisor: c.Supervisor, index: c.Index, state: c.State, logger: c.Logger,
-		baseURL: c.BaseURL, mediaDir: c.MediaDir, exportDir: c.ExportDir, links: newMediaLinks(), started: time.Now(), asr: c.ASR,
+		baseURL: c.BaseURL, mediaDir: c.MediaDir, exportDir: c.ExportDir, links: newMediaLinks(), uploads: newUploads(c.UploadDir), started: time.Now(), asr: c.ASR,
 		clients: map[string]string{}, touched: map[string]time.Time{}, account: c.Account, accounts: c.Accounts, commandLine: c.CommandLine,
 		diag: c.Diag, live: newLiveLimits()}
 }
