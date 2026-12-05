@@ -7,16 +7,31 @@
 #   scripts/sidecars/build-whisper.sh <out-dir>               # native macOS or Linux
 #   WHISPER_CROSS_WINDOWS=1 scripts/sidecars/build-whisper.sh <out-dir>  # Windows cross on Linux
 #
-# Windows cross-compilation requires x86_64-w64-mingw32-gcc and
-# x86_64-w64-mingw32-g++ (Debian/Ubuntu: mingw-w64). The result is a
-# statically linked whisper-cli.exe with no MSVC runtime dependency.
+# Windows cross-compilation needs MinGW-w64 12 or later (tested with GCC 14):
+# older ones, as in Ubuntu 22.04 or Debian 12, lack what whisper.cpp 1.9
+# uses. scripts/sidecars/build-windows.sh runs it in a pinned Debian 13 image.
+# The result is a statically linked whisper-cli.exe with no MSVC runtime
+# dependency.
 set -euo pipefail
 
 VERSION="${WHISPER_VERSION:-1.9.2}"
+# The sha256 of that version's source archive: another version must say its
+# own in WHISPER_SHA256.
+SHA256="${WHISPER_SHA256:-a6abd064fcca8b85e794d205abf328c522e9451db43a3eadc178b883b7d0e9cd}"
+if [ "$VERSION" != 1.9.2 ] && [ -z "${WHISPER_SHA256:-}" ]; then
+  echo "WHISPER_VERSION=$VERSION needs WHISPER_SHA256, the sha256 of its source archive" >&2
+  exit 1
+fi
 OUT="$(mkdir -p "$1" && cd "$1" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-curl -fsSL "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v${VERSION}.tar.gz" | tar -xz -C "$WORK"
+curl -fsSL -o "$WORK/src.tar.gz" "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v${VERSION}.tar.gz"
+if command -v sha256sum >/dev/null; then got="$(sha256sum "$WORK/src.tar.gz" | cut -d' ' -f1)"; else got="$(shasum -a 256 "$WORK/src.tar.gz" | cut -d' ' -f1)"; fi
+if [ "$got" != "$SHA256" ]; then
+  echo "whisper.cpp v$VERSION: sha256 $got, expected $SHA256" >&2
+  exit 1
+fi
+tar -xzf "$WORK/src.tar.gz" -C "$WORK"
 src="$WORK/whisper.cpp-${VERSION}"
 
 flags=(
