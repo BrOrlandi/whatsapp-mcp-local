@@ -1,0 +1,23 @@
+// The landing page on Cloudflare (whatsappmcp.com.br and www): a Worker that serves site/
+// and reproduces site/vercel.json, which still runs the old address on Vercel.
+// The account comes from CLOUDFLARE_ACCOUNT_ID (a secret in CI), never from this file.
+{
+  "name": "whatsapp-mcp-site",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../site",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  // Its timestamp dates the pages (worker.js, revalidated).
+  "version_metadata": { "binding": "VERSION" },
+  "routes": [
+    { "pattern": "whatsappmcp.com.br/*", "zone_name": "whatsappmcp.com.br" },
+    { "pattern": "www.whatsappmcp.com.br/*", "zone_name": "whatsappmcp.com.br" }
+  ]
+}

@@ -162,7 +162,7 @@ escolhe, na hora de deixar o agente entrar:
 
 | | Na tela de autorização (e ao criar uma chave) |
 |---|---|
-| **Grátis** | "Este agente só lê": vê e busca, não envia, não apaga, não mexe em grupos |
+| **Grátis** | "Só leitura" (o nome desde a 1.10; antes, "Só ler"): vê e busca, não envia, não apaga, não mexe em grupos |
 | **Pro** | Quais conversas este agente alcança (todas, só estas, todas menos estas) e quais tipos de ferramenta ele pode usar |
 
 - As permissões são da conexão, não um pedido do agente: o agente não
@@ -172,8 +172,10 @@ escolhe, na hora de deixar o agente entrar:
   reconecta.
 - Sem o Pro, a tela mostra as opções pagas desligadas, com o caminho para
   assinar.
-- Na escuta local não há login, então não há conexão para marcar: lá o
-  controle do Pro vale para todos os programas do computador de uma vez.
+- Na escuta local também há acessos, desde a 1.10: cada ferramenta do
+  computador tem a sua própria chave, e o controle do Pro vale por acesso,
+  local ou do servidor ([plano das permissões locais](plano-permissoes-local.md)).
+  Uma ferramenta local sem chave continua com acesso a tudo.
 
 ### O que muda nas ferramentas para um agente de fora
 

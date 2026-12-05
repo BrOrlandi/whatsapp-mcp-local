@@ -22,9 +22,41 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   chave também podem mandar o arquivo direto para `/mcp/files` (veja
   [docs/servidor.md](docs/servidor.md#enviar-arquivos)). O limite é o do
   WhatsApp, 100 MiB.
+- **Mandar um link sem o cartão de prévia.** Ao pedir para enviar uma
+  mensagem com um link, você pode dizer que quer o link sem a prévia (o cartão
+  com título e imagem): ele chega só como texto, para abrir. Sem pedir nada, a
+  prévia continua indo como antes. A ferramenta `send_text_message` ganhou a
+  opção `link_preview`, e o rascunho de teste (`dry_run`) mostra quando a
+  prévia vai desligada. Obrigado, @leandrocosta91 (#21).
+- **Áudio como mensagem de voz.** O `send_media_message` aceita
+  `voice_note: true` num áudio OGG/Opus, e ele chega como um áudio gravado
+  no celular, com o player de voz, não como um arquivo de áudio. Outro
+  formato (um Ogg com FLAC ou Vorbis, um MP3) é recusado com uma mensagem
+  clara, também no `dry_run` de um arquivo deste computador. Obrigado,
+  @eltimrj (#16).
+- **Aviso de voto em enquete.** Um webhook pode receber `poll_vote`: alguém
+  votou numa enquete, trocou o voto ou tirou, com o que a pessoa escolheu e o
+  placar completo, como o `get_poll_results` lê. O campo `selected` traz a
+  escolha, vem vazio quando a pessoa tirou o voto e `null` quando não deu para
+  ler o voto. Marque *Alguém votar numa enquete* ao adicionar ou editar o
+  webhook (ou `--events poll_vote` no terminal); quem não marcar não recebe
+  nada novo. Obrigado, @marcus-06 (#17).
 
 ### Mudado
 
+- **"Baixar a versão nova" abre a página de download do site.** Onde o app não
+  se atualiza sozinho (no Linux instalado pelo `.deb`), o botão agora leva a
+  [whatsappmcp.com.br/download](https://whatsappmcp.com.br/download), que
+  sempre oferece a versão mais recente para o seu sistema, em vez da página da
+  versão no GitHub.
+- **Conectar outro número apaga as conversas do número anterior.** Antes, as
+  conversas dos dois números se misturavam. Agora, ao conectar um WhatsApp de
+  outro número, as conversas do número anterior são apagadas deste computador
+  (ou do servidor), junto com as transcrições, as conversas marcadas como
+  resolvidas ou adiadas e as mídias baixadas, e o painel avisa uma vez. As
+  configurações, os webhooks e as conexões das suas ferramentas continuam.
+  Conectar de novo o mesmo número (num celular novo, por exemplo) não apaga
+  nada.
 - **Envio sem confirmação não é tratado como falha.** Quando uma mensagem
   pode ter chegado ao WhatsApp mas a confirmação não voltou (demorou demais,
   por exemplo), a ferramenta de IA fica sabendo que o envio é incerto e é
@@ -33,12 +65,13 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 
 ### Corrigido
 
-- **Conectar outro número não mistura mais as conversas.** Se você conectar
-  um WhatsApp de outro número no lugar do anterior, o painel avisa e pergunta
-  o que fazer com as conversas do número anterior: manter ou apagar. Até você
-  escolher, nada novo é guardado nem enviado, e nada é apagado sem a sua
-  confirmação. Conectar de novo o mesmo número (num celular novo, por exemplo)
-  não pergunta nada.
+- **A conversa com a conta oficial do WhatsApp se chama "WhatsApp"**, como no
+  celular, na lista de conversas do painel e para as ferramentas de IA. Antes
+  ela aparecia como "+0" (#25).
+
+Inclui o wacli 0.27.0, que volta a mostrar as conversas fixadas no topo da
+lista, aplica as edições que um contato faz nas mensagens de uma conversa
+individual e não dá mais o seu próprio nome a uma conversa.
 
 ## [1.9.7] - 2026-12-05
 

@@ -79,6 +79,11 @@ func clearRejectedDevice(ctx context.Context, store string, device deviceRegistr
 	}
 	defer lock.Close() // closing the handle releases the lock on all platforms
 	if err := lockPairingStore(lock); err != nil {
+		if pairingStoreBusy(err) {
+			// Contention reads like wacli's own lock refusal, so Exclusive
+			// retries it and says how to free the store.
+			return &Error{Message: "cannot lock the wacli store: " + err.Error()}
+		}
 		return fmt.Errorf("cannot lock the wacli store: %w", err)
 	}
 	if _, err := os.Stat(filepath.Join(store, "SESSION_REVOKED")); err != nil {

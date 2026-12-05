@@ -28,6 +28,9 @@ type updates struct {
 func newUpdates(a *App) *updates {
 	return &updates{app: a, u: &updater.Updater{
 		Repo: strings.TrimPrefix(brand.RepositoryURL, "https://github.com/"),
+		// A version installed by hand is downloaded from the site, which
+		// offers every system's file, never from the GitHub release.
+		DownloadPage: brand.DownloadURL,
 		// WHATSAPP_MCP_UPDATES_API points the checks at a stand-in for
 		// GitHub's API, to try an update before publishing it.
 		API:     os.Getenv("WHATSAPP_MCP_UPDATES_API"),

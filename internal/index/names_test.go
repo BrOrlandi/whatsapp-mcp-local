@@ -1,6 +1,7 @@
 package index
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,23 @@ func TestIsIdentifier(t *testing.T) {
 	for in, want := range map[string]bool{"5511987654321@s.whatsapp.net": true, "+55 (11) 98765-4321": true, "": true, "Mãe": false, "Time 2": false} {
 		if got := isJIDLike(in); got != want {
 			t.Errorf("isJIDLike(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+// WhatsApp's own account (0@s.whatsapp.net) has no name anywhere: wacli
+// stores its JID as the name. It is "WhatsApp", as on the phone, not the
+// phone number "+0" (#25).
+func TestNameOfWhatsAppsOwnAccount(t *testing.T) {
+	n := &Names{}
+	for jid, want := range map[string]string{
+		"0@s.whatsapp.net":             "WhatsApp",
+		"0:0@s.whatsapp.net":           "WhatsApp",
+		"14155550100@s.whatsapp.net":   "+14155550100",
+		"5511987654321@s.whatsapp.net": "+55 (11) 98765-4321",
+	} {
+		if got := n.Name(context.Background(), jid); got != want {
+			t.Errorf("Name(%s) = %q, want %q", jid, got, want)
 		}
 	}
 }

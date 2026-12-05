@@ -1,7 +1,6 @@
 package history
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -121,7 +120,7 @@ func (in *install) run(t *testing.T) (*wacli.Supervisor, *Guard) {
 		t.Fatal(err)
 	}
 	sup := wacli.NewSupervisor(&wacli.CLI{Bin: fakeWacli, StoreDir: in.store}, nil)
-	g := &Guard{State: in.st, Index: idx, Supervisor: sup, StoreDir: in.store, DataDir: in.data}
+	g := &Guard{State: in.st, Index: idx, StoreDir: in.store, DataDir: in.data}
 	sup.SetHistoryGuard(g)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -194,99 +193,82 @@ func messageCount(t *testing.T, in *install) int {
 	return n
 }
 
-func TestAnotherNumberAsksAndHoldsSync(t *testing.T) {
-	in := newInstall(t)
-	pairedFirstAs(t, in, numberA, true)
-	sup, g := pairAs(t, in, numberB)
-	waitState(t, sup, "held")
-	q, ok := g.Question(t.Context())
-	if !ok || q.Previous != numberA || q.Current != numberB {
-		t.Fatalf("question: %+v %t", q, ok)
-	}
-	// The pairing stopped as soon as it saw the other number, before the
-	// rest of its history came in.
-	for _, e := range sup.Status().Recent {
-		if e.Event == "auth:idle_exit" {
-			t.Fatal("the pairing went on writing the other number's history")
-		}
-	}
-	if err := sup.Delegated(t.Context(), func(context.Context) error { return nil }); !errors.Is(err, wacli.ErrHistoryQuestion) {
-		t.Fatalf("a send while the question is open: %v", err)
-	}
-	if err := sup.Exclusive(t.Context(), "archive chat", func(context.Context) error { return nil }); !errors.Is(err, wacli.ErrHistoryQuestion) {
-		t.Fatalf("a change while the question is open: %v", err)
-	}
-	if n := messageCount(t, in); n != 1 {
-		t.Fatalf("nothing is deleted while the question is open: %d messages", n)
-	}
-	// Still asked after a restart, and sync still off.
-	t.Run("restart", func(t *testing.T) {
-		again, _ := in.run(t)
-		waitState(t, again, "held")
-	})
-}
-
-func TestEraseLeavesTheNewNumberAClean(t *testing.T) {
-	in := newInstall(t)
-	pairedFirstAs(t, in, numberA, true)
-	sup, g := pairAs(t, in, numberB)
-	waitState(t, sup, "held")
-	session, err := os.ReadFile(filepath.Join(in.store, "session.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := g.Erase(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	waitState(t, sup, "connected")
+// previousGone checks that the previous number's conversations, and what the
+// app kept about them, are gone.
+func previousGone(t *testing.T, in *install) {
+	t.Helper()
 	if _, err := os.Stat(filepath.Join(in.store, "wacli.db")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the previous number's messages are still stored: %v", err)
-	}
-	after, err := os.ReadFile(filepath.Join(in.store, "session.db"))
-	if err != nil || !bytes.Equal(session, after) {
-		t.Fatalf("the new number's session changed: %v", err)
+		t.Errorf("the previous number's messages are still stored: %v", err)
 	}
 	ctx := t.Context()
 	if tr, _ := in.st.Transcripts(ctx, "5511988887777@s.whatsapp.net", []string{"A1"}); len(tr) != 0 {
-		t.Fatalf("transcripts left: %v", tr)
+		t.Errorf("transcripts left: %v", tr)
 	}
 	if marks, _ := in.st.Marks(ctx); len(marks) != 0 {
-		t.Fatalf("marks left: %v", marks)
+		t.Errorf("marks left: %v", marks)
 	}
 	if entries, _ := os.ReadDir(filepath.Join(in.data, "media")); len(entries) != 0 {
-		t.Fatalf("media left: %d files", len(entries))
-	}
-	if _, open := g.Question(ctx); open {
-		t.Fatal("the question is still open")
+		t.Errorf("media left: %d files", len(entries))
 	}
 }
 
-func TestKeepDeletesNothing(t *testing.T) {
+// pairedDevice is the device the session holds.
+func pairedDevice(t *testing.T, in *install) string {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(in.store, "session.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var jid string
+	_ = db.QueryRow(`SELECT jid FROM whatsmeow_device`).Scan(&jid)
+	return jid
+}
+
+func TestAnotherNumberDeletesThePreviousOnes(t *testing.T) {
 	in := newInstall(t)
 	pairedFirstAs(t, in, numberA, true)
 	sup, g := pairAs(t, in, numberB)
-	waitState(t, sup, "held")
-	if err := g.Keep(t.Context()); err != nil {
-		t.Fatal(err)
-	}
 	waitState(t, sup, "connected")
-	if n := messageCount(t, in); n != 1 {
-		t.Fatalf("messages after keeping: %d", n)
+	previousGone(t, in)
+	// The pairing stopped as soon as it saw the other number, before the
+	// rest of its history came in, and its session is the one kept.
+	for _, e := range sup.Status().Recent {
+		if e.Event == "auth:idle_exit" {
+			t.Error("the pairing went on writing the other number's history")
+		}
 	}
-	if marks, _ := in.st.Marks(t.Context()); len(marks) != 1 {
-		t.Fatalf("marks after keeping: %v", marks)
+	if jid := pairedDevice(t, in); jid != numberB+":7@s.whatsapp.net" {
+		t.Errorf("the new number's session: %q", jid)
 	}
-	if _, err := os.Stat(filepath.Join(in.data, "media", "audio.ogg")); err != nil {
-		t.Fatalf("media after keeping: %v", err)
+	ctx := t.Context()
+	if !g.Cleared(ctx) || g.setting(ctx, ownerSetting) != numberB {
+		t.Errorf("cleared %t, owner %q", g.Cleared(ctx), g.setting(ctx, ownerSetting))
 	}
-	if _, open := g.Question(t.Context()); open {
-		t.Fatal("the question is still open")
+	if err := g.Seen(ctx); err != nil || g.Cleared(ctx) {
+		t.Errorf("the note stays after it was seen: %v", err)
+	}
+}
+
+// Paired as another number outside the app's own pairing (the command line,
+// an older version): sync deletes the previous number's conversations before
+// it starts.
+func TestSyncDeletesBeforeStarting(t *testing.T) {
+	in := newInstall(t)
+	pairedFirstAs(t, in, numberA, true)
+	in.touch(t, "AUTHED", "")
+	in.touch(t, "PHONE", numberB)
+	sup, g := in.run(t)
+	waitState(t, sup, "connected")
+	previousGone(t, in)
+	if !g.Cleared(t.Context()) {
+		t.Error("no note for the panel")
 	}
 }
 
 // The same number again (a new phone, a device WhatsApp removed), an owner
-// never recorded, or nothing stored: no question, sync goes on.
-func TestNoQuestion(t *testing.T) {
+// never recorded, or nothing stored: nothing is deleted.
+func TestNothingDeleted(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		first, second string
@@ -305,9 +287,44 @@ func TestNoQuestion(t *testing.T) {
 			}
 			sup, g := pairAs(t, in, tc.second)
 			waitState(t, sup, "connected")
-			if _, open := g.Question(t.Context()); open {
-				t.Fatal("asked")
+			if g.Cleared(t.Context()) {
+				t.Error("deleted")
+			}
+			if tc.history {
+				if n := messageCount(t, in); n != 1 {
+					t.Errorf("messages: %d", n)
+				}
+				if _, err := os.Stat(filepath.Join(in.data, "media", "audio.ogg")); err != nil {
+					t.Errorf("media: %v", err)
+				}
+			}
+			if got := g.setting(t.Context(), ownerSetting); got != tc.second {
+				t.Errorf("owner %q, want %q", got, tc.second)
 			}
 		})
+	}
+}
+
+// Deleting never touches the session: the new number stays linked.
+func TestClearKeepsTheSession(t *testing.T) {
+	in := newInstall(t)
+	in.seedMessages(t)
+	in.touch(t, "session.db", "the new number's session")
+	idx, err := index.Open(filepath.Join(in.store, "wacli.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer idx.Close()
+	g := &Guard{State: in.st, Index: idx, StoreDir: in.store, DataDir: in.data}
+	g.Adopt(t.Context(), numberA)
+	if !g.Changed(t.Context(), numberB) {
+		t.Fatal("another number with history is not a change")
+	}
+	if err := g.Clear(t.Context(), numberB); err != nil {
+		t.Fatal(err)
+	}
+	previousGone(t, in)
+	if b, err := os.ReadFile(filepath.Join(in.store, "session.db")); err != nil || string(b) != "the new number's session" {
+		t.Fatalf("session.db: %q %v", b, err)
 	}
 }

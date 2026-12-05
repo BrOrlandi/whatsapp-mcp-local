@@ -161,6 +161,28 @@ func TestAnAgentOutsideUploadsAFileAndSendsIt(t *testing.T) {
 	if rec := serveAgent(h, uploadRequest("/mcp/files/"+strings.Repeat("0", 48), strings.NewReader("x"), nil)); rec.Code != http.StatusUnauthorized {
 		t.Errorf("a made-up address: %d", rec.Code)
 	}
+	// An uploaded voice note must be OGG/Opus, in a dry run too; one that is
+	// goes out as a voice note.
+	voice := func(name, body string, dry bool) (map[string]any, bool) {
+		up := uploadAnswer(t, serveAgent(h, uploadRequest("/mcp/files?name="+name, strings.NewReader(body), map[string]string{"Authorization": "Bearer " + key})))
+		args, _ := json.Marshal(map[string]any{"to": testMae, "type": "audio", "url": up["url"], "voice_note": true, "dry_run": dry})
+		out := toolsCall(t, h, key, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_media_message","arguments":`+string(args)+`}}`)
+		result := out["result"].(map[string]any)
+		var res map[string]any
+		_ = json.Unmarshal([]byte(result["content"].([]any)[0].(map[string]any)["text"].(string)), &res)
+		return res, result["isError"] == true
+	}
+	for _, dry := range []bool{true, false} {
+		if res, isErr := voice("voz-flac.ogg", "OggS\x00\x02\x00\x00\x7fFLAC\x01\x00", dry); !isErr || !strings.Contains(fmt.Sprint(res["error"]), "OGG/Opus") {
+			t.Errorf("an uploaded Ogg that is not Opus as a voice note (dry_run %v): %v", dry, res)
+		}
+	}
+	if res, isErr := voice("voz.ogg", "OggS\x00\x02\x00\x00OpusHead", false); isErr {
+		t.Errorf("an uploaded OGG/Opus voice note: %v", res)
+	}
+	if log := argsLog(); !strings.Contains(log, "--as audio --ptt") {
+		t.Errorf("the uploaded voice note did not go as one:\n%s", log)
+	}
 }
 
 // A file over WhatsApp's 100 MiB is refused while it streams, and leaves

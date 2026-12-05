@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -34,6 +35,7 @@ type arguments struct {
 	URL        string   `json:"url"`
 	Caption    string   `json:"caption"`
 	Filename   string   `json:"filename"`
+	VoiceNote  bool     `json:"voice_note"`
 	Since      string   `json:"since"`
 	Until      string   `json:"until"`
 	Order      string   `json:"order"`
@@ -68,6 +70,9 @@ type arguments struct {
 	Typing   *bool    `json:"typing"`
 	Audio    bool     `json:"audio"`
 	Receipts *bool    `json:"receipts"`
+	// LinkPreview false sends a text's first link without its preview card;
+	// absent, the preview goes as it always did.
+	LinkPreview *bool `json:"link_preview"`
 
 	Fields          []string `json:"fields"`
 	MaxContentChars int      `json:"max_content_chars"`
@@ -706,6 +711,10 @@ func (s *Server) sendText(ctx context.Context, a arguments) map[string]any {
 		args = append(args, mentions...)
 		draft["mentions"] = a.Mentions
 	}
+	if a.LinkPreview != nil && !*a.LinkPreview {
+		args = append(args, "--no-preview")
+		draft["link_preview"] = false
+	}
 	if a.DryRun {
 		return s.dryRun(ctx, a.To, draft)
 	}
@@ -728,6 +737,9 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	if sticker && (a.Caption != "" || a.Filename != "") {
 		return toolError("a sticker carries no caption or file name")
 	}
+	if a.VoiceNote && as != "audio" {
+		return toolError("voice_note is only for type audio")
+	}
 	reply, fail := s.replyArgs(ctx, a.ReplyTo, a.To)
 	if fail != nil {
 		return fail
@@ -746,6 +758,9 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 		}
 		if sticker && !isWebP(up.path) {
 			return toolError("a sticker must be a WebP image, and %s is not one", up.display)
+		}
+		if a.VoiceNote && !isOggOpus(up.path) {
+			return toolError("a voice note must be an OGG/Opus audio, and %s is not one", up.display)
 		}
 		if !fitsType(as, up.mime) {
 			return toolError("the uploaded file is %s, which WhatsApp does not show as %s: send it as a document, or upload the right file", up.mime, as)
@@ -766,6 +781,9 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	if a.DryRun {
 		// A dry run checks the source without downloading it.
 		draft := map[string]any{"type": as, "file": a.URL, "caption": a.Caption, "filename": a.Filename}
+		if a.VoiceNote {
+			draft["voice_note"] = true
+		}
 		if reply != nil {
 			draft["reply_to"] = reply.quoted
 		}
@@ -784,7 +802,18 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 			if sticker && !isWebP(src) {
 				return toolError("a sticker must be a WebP image, and %s is not one", src)
 			}
+			if a.VoiceNote && !isOggOpus(src) {
+				return toolError("a voice note must be an OGG/Opus audio, and %s is not one", src)
+			}
 			draft["bytes"] = info.Size()
+		} else if sticker || a.VoiceNote {
+			// A URL is not downloaded here, so its format is checked only
+			// when sending: say so rather than let the draft look approved.
+			want := "an OGG/Opus audio, as a voice note needs"
+			if sticker {
+				want = "a WebP image, as a sticker needs"
+			}
+			draft["format_check"] = "not checked yet: the file at the URL is downloaded only when sending, and it is refused then unless it is " + want
 		}
 		return s.dryRun(ctx, a.To, draft)
 	}
@@ -811,6 +840,12 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 		return s.sent(ctx, out, err, webhook.Sent{ReplyTo: strings.TrimSpace(a.ReplyTo), Media: sentMedia(as, path, "", "")})
 	}
 	args := []string{"send", "file", "--to", a.To, "--file", path, "--as", as}
+	if a.VoiceNote {
+		if !isOggOpus(path) {
+			return toolError("a voice note must be an OGG/Opus audio, and %s is not one", a.URL)
+		}
+		args = append(args, "--ptt")
+	}
 	if a.Caption != "" {
 		args = append(args, "--caption", a.Caption)
 	}
@@ -855,6 +890,22 @@ func isWebP(path string) bool {
 		return false
 	}
 	return string(head[:4]) == "RIFF" && string(head[8:]) == "WEBP"
+}
+
+// isOggOpus reports whether a file is Opus audio in an Ogg container, which a
+// voice note needs. wacli labels any Ogg as Opus, so an Ogg with FLAC or Vorbis
+// inside would go out as a voice note the phone cannot play: the first page of
+// an Ogg Opus stream carries the OpusHead packet.
+func isOggOpus(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, 64)
+	n, _ := io.ReadFull(f, head)
+	head = head[:n]
+	return bytes.HasPrefix(head, []byte("OggS")) && bytes.Contains(head, []byte("OpusHead"))
 }
 
 // fetchFile resolves a send's source to a local file: a path on this machine

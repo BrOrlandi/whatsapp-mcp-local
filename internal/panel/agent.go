@@ -59,8 +59,7 @@ type agentStatus struct {
 
 type agentWhatsApp struct {
 	// State is sync's: starting, connected, paused, reconnecting,
-	// not_paired, logged_out, held (waiting for the person's choice about
-	// the previous number's conversations) or stopped.
+	// not_paired, logged_out or stopped.
 	State  string `json:"state"`
 	Paired bool   `json:"paired"`
 	// Connected is receiving and ready to send.
@@ -128,13 +127,9 @@ func (p *Panel) qrURL(ctx context.Context) string {
 //	pair     no WhatsApp and no pairing: open the app, or POST /api/pair
 //	syncing  paired; the phone is sending the history, which takes minutes
 //	wait     starting, reconnecting or paused for seconds: ask again shortly
-//	choose   another number was paired: the person chooses, in the panel,
-//	         whether to keep or delete the previous number's conversations
 //	error    sync stopped: health says why
 func nextStep(s snapshot) string {
 	switch {
-	case s.Sync.State == "held":
-		return "choose"
 	case s.Account.Authenticated && s.Sync.State == "connected" && s.Sync.Delegate:
 		return "ready"
 	case s.Pairing.State == "qr" || s.Pairing.State == "code":

@@ -40,16 +40,17 @@ import (
 )
 
 // Events a webhook can receive.
-var Events = []string{"message", "reaction", "receipt", "online"}
+var Events = []string{"message", "reaction", "receipt", "poll_vote", "online"}
 
 // Event is one thing that happened, as webhooks receive it.
 type Event struct {
-	Kind    string    `json:"event"`
-	ID      string    `json:"delivery_id"`
-	At      time.Time `json:"sent_at"`
-	Message *Message  `json:"message,omitempty"`
-	Receipt *Receipt  `json:"receipt,omitempty"`
-	Online  *Online   `json:"online,omitempty"`
+	Kind     string    `json:"event"`
+	ID       string    `json:"delivery_id"`
+	At       time.Time `json:"sent_at"`
+	Message  *Message  `json:"message,omitempty"`
+	Receipt  *Receipt  `json:"receipt,omitempty"`
+	PollVote *PollVote `json:"poll_vote,omitempty"`
+	Online   *Online   `json:"online,omitempty"`
 	// Account is the WhatsApp number the event happened on, so one script
 	// can serve several numbers.
 	Account *account.Info `json:"account,omitempty"`
@@ -343,6 +344,19 @@ func (m *Manager) duplicate(ev Event) bool {
 		m.seen = map[string]time.Time{}
 	}
 	m.seen[key] = now
+	return false
+}
+
+// Subscribed says whether an enabled webhook receives this kind of event, so
+// work done only for it (reading a poll for poll_vote) is skipped otherwise.
+func (m *Manager) Subscribed(kind string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, w := range m.workers {
+		if slices.Contains(w.hook.Events, kind) {
+			return true
+		}
+	}
 	return false
 }
 

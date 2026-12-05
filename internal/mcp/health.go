@@ -125,9 +125,6 @@ func evaluate(in healthInputs) Health {
 		add("sync", "fail", "waiting for WhatsApp to be paired", connect)
 	case sync.State == "logged_out":
 		add("sync", "fail", "WhatsApp logged this device out", connectAgain)
-	case sync.State == "held":
-		add("sync", "warn", "WhatsApp is now connected as another number than the stored conversations'; nothing is stored or sent until the person chooses what happens to the previous number's conversations",
-			"ask the person to open the WhatsApp MCP panel and choose there to keep or delete them")
 	default:
 		detail := "not running (" + sync.State + ")"
 		if sync.LastError != "" {

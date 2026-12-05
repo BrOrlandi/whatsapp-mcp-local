@@ -40,11 +40,11 @@ trap 'rm -rf "$TMP"' EXIT
 # The wacli this release is tested with, and the sha256 of each system's file
 # from its checksums.txt: the same pin as build/wacli.env, which a test keeps
 # in step with these lines.
-WACLI_VERSION=0.26.1
-WACLI_SHA256_darwin_arm64=20898523a70fb3ad992f8a20d786f70484bb53221df017cdafdcb7f7fc882d8f
-WACLI_SHA256_darwin_amd64=d5561a41534ec83be8bca611d1fcef12bbfb9967a3661dcc7d0328b929224a7d
-WACLI_SHA256_linux_amd64=515405c5a33c7f651a368484740db662736f50c275be5a0504fb0a84dce47013
-WACLI_SHA256_linux_arm64=9efe789b01e12462140089749d8b5ce0ad292521893f4166e13eca81f0acac4c
+WACLI_VERSION=0.27.0
+WACLI_SHA256_darwin_arm64=d15b4fdc8013a60202ca6e90c34a3768639c14dbb4c282d7a84400d0322327b5
+WACLI_SHA256_darwin_amd64=a896dbd4c3e50c905732115f490a941debdd9258386f672547584a215e85fa9d
+WACLI_SHA256_linux_amd64=5ef2b0553c590454acc233fb0cfcd58fb712ece4ed33186ae341d69db877302c
+WACLI_SHA256_linux_arm64=09de1740d88423f0d9efee61511b12b36416597da427edb8e0c77b1b3cf8b590
 
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi

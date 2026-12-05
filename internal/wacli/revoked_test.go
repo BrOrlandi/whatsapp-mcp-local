@@ -151,8 +151,8 @@ func TestRecoveryKeepsUnconfirmedOrChangedDevice(t *testing.T) {
 			if scenario != "store locked" && scenario != "cancelled" && err != nil {
 				t.Fatal(err)
 			}
-			if scenario == "store locked" && err == nil {
-				t.Fatal("expected lock contention")
+			if scenario == "store locked" && !IsLockError(err) {
+				t.Fatalf("expected lock contention that Exclusive retries, got %v", err)
 			}
 			if scenario == "cancelled" && !errors.Is(err, context.Canceled) {
 				t.Fatalf("expected cancellation, got %v", err)

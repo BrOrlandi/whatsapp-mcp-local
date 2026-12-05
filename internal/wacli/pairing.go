@@ -167,14 +167,15 @@ func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
 	// history is in: for a large account that is well over half an hour.
 	var connected atomic.Bool
 	var handover *time.Timer
+	var anotherNumber string // set before cmd.Wait returns, read after
 	onConnected := func() {
 		if connected.Swap(true) {
 			return
 		}
 		// Another number than the stored history's: stop at once, before
-		// its history is written among the other one's.
-		if s.otherNumberNow(ctx) {
-			s.note("history_other_number", nil)
+		// its history is written among the other one's, which go next.
+		if phone := s.otherNumberNow(ctx); phone != "" {
+			anotherNumber = phone
 			interrupt()
 			return
 		}
@@ -190,6 +191,13 @@ func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
 	// roll that write back before reading the store again.
 	if s.journalLeft() {
 		_ = s.settleSession(ctx)
+	}
+	// The store is still ours: the previous number's conversations go now. If
+	// this fails, sync tries again before it starts.
+	if anotherNumber != "" {
+		if err := s.clearIfAnotherNumber(ctx, anotherNumber); err != nil {
+			s.logger.Warn("could not delete the previous number's conversations", "error", err)
+		}
 	}
 	if connected.Load() {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
@@ -326,17 +334,16 @@ func (s *Supervisor) Account(ctx context.Context) (Account, error) {
 }
 
 // otherNumberNow reads the number a pairing has just linked, from the device
-// it saved, and asks the history guard whether the stored history is another
-// number's. Not knowing is not another number: sync checks again before it
-// starts.
-func (s *Supervisor) otherNumberNow(ctx context.Context) bool {
+// it saved, and returns it when the stored history is another number's. Not
+// knowing is not another number: sync checks again before it starts.
+func (s *Supervisor) otherNumberNow(ctx context.Context) string {
 	g := s.historyGuard()
 	if g == nil {
-		return false
+		return ""
 	}
 	d, err := pairingDevice(ctx, s.cli.StoreDir)
-	if err != nil || phoneOf(d.jid) == "" {
-		return false
+	if phone := phoneOf(d.jid); err == nil && phone != "" && g.Changed(ctx, phone) {
+		return phone
 	}
-	return g.Check(ctx, phoneOf(d.jid))
+	return ""
 }

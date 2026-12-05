@@ -82,6 +82,9 @@ type Updater struct {
 	// Target says what is installed and how to replace it; the default is
 	// worked out from the running program.
 	Target Target
+	// DownloadPage is where a person downloads a new version by hand, the
+	// State's Page. Empty, it is the release's page on GitHub.
+	DownloadPage string
 
 	mu       sync.Mutex
 	state    State
@@ -249,7 +252,7 @@ func (u *Updater) Check(ctx context.Context) (bool, error) {
 	}
 	latest := strings.TrimPrefix(rel.Tag, "v")
 	if u.Target.Kind == "deb" {
-		u.set(func(s *State) { s.Phase, s.Latest, s.Page, s.CheckedAt = Manual, latest, rel.Page, now })
+		u.set(func(s *State) { s.Phase, s.Latest, s.Page, s.CheckedAt = Manual, latest, u.page(rel), now })
 		return true, nil
 	}
 	want := u.Target.assetName()
@@ -262,16 +265,24 @@ func (u *Updater) Check(ctx context.Context) (bool, error) {
 	if found == nil {
 		err := errors.New(i18n.Tf("a versão %s não tem o arquivo %s", latest, want))
 		u.set(func(s *State) {
-			s.Phase, s.Error, s.Latest, s.Page, s.CheckedAt = Failed, err.Error(), latest, rel.Page, now
+			s.Phase, s.Error, s.Latest, s.Page, s.CheckedAt = Failed, err.Error(), latest, u.page(rel), now
 		})
 		u.logger().Warn("update check failed", "error", err)
 		return false, err
 	}
 	u.mu.Lock()
 	u.latest, u.file = rel, *found
-	u.state = State{Phase: Available, Latest: latest, Page: rel.Page, CheckedAt: now}
+	u.state = State{Phase: Available, Latest: latest, Page: u.page(rel), CheckedAt: now}
 	u.mu.Unlock()
 	return true, nil
+}
+
+// page is where the new version is downloaded by hand.
+func (u *Updater) page(rel *release) string {
+	if u.DownloadPage != "" {
+		return u.DownloadPage
+	}
+	return rel.Page
 }
 
 func (u *Updater) fetchLatest(ctx context.Context) (*release, error) {

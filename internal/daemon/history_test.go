@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,10 +11,9 @@ import (
 	"time"
 )
 
-// Another number paired over a store with the first one's conversations: sync
-// waits, the status tells an agent to have the person choose, every page asks,
-// and keeping them lets sync go on.
-func TestAnotherNumberIsAskedAbout(t *testing.T) {
+// Another number paired over a store with the first one's conversations: they
+// are deleted before sync goes on, every page says so once, and sends work.
+func TestAnotherNumberDeletesThePreviousConversations(t *testing.T) {
 	port := freePort(t)
 	d, store := startDaemon(t, port, true)
 	waitSync(t, d, "connected") // the number paired now owns the history
@@ -35,43 +33,21 @@ func TestAnotherNumberIsAskedAbout(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	waitSync(t, d, "held")
-
-	_, body, err := get(port, "/api/status")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var st struct {
-		Next     string
-		WhatsApp struct{ State string }
-	}
-	if err := json.Unmarshal([]byte(body), &st); err != nil || st.Next != "choose" || st.WhatsApp.State != "held" {
-		t.Fatalf("status while asking: %v %s", err, body)
-	}
-	_, page, err := get(port, "/status")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"Outro número foi conectado.", `href="#numero-trocado"`, `id="numero-trocado"`,
-		"+55 (11) 90000-0099", `action="/whatsapp/historico/manter"`, `data-confirm="#numero-apagar-confirmar"`} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the page does not ask: no %q", want)
-		}
-	}
-	if out, failed := callTool(t, port, "send_text_message", map[string]any{"to": testMae, "text": "oi"}); !failed || !strings.Contains(clipJSON(out), "another number") {
-		t.Errorf("a send while asking went through: %v", out)
-	}
-
-	if err := d.primary.history.Keep(ctx); err != nil {
-		t.Fatal(err)
-	}
 	waitSync(t, d, "connected")
-	if _, page, _ = get(port, "/status"); strings.Contains(page, `id="numero-trocado"`) {
-		t.Error("still asking after the answer")
+	if _, err := os.Stat(filepath.Join(store, "wacli.db")); !os.IsNotExist(err) {
+		t.Fatalf("the previous number's messages are still stored: %v", err)
 	}
-}
-
-func clipJSON(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
+	const note = "As conversas do número anterior foram apagadas deste computador."
+	if _, page, _ := get(port, "/status"); !strings.Contains(page, note) || !strings.Contains(page, `action="/whatsapp/historico/visto"`) {
+		t.Error("the page does not say the previous number's conversations were deleted")
+	}
+	if _, failed := callTool(t, port, "send_text_message", map[string]any{"to": testMae, "text": "oi"}); failed {
+		t.Error("sending as the new number fails")
+	}
+	if err := d.primary.history.Seen(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, page, _ := get(port, "/status"); strings.Contains(page, note) {
+		t.Error("still saying it after it was seen")
+	}
 }
