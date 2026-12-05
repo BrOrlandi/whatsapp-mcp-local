@@ -641,6 +641,15 @@ func (s *Server) sent(ctx context.Context, out map[string]any, err error, msg we
 }
 
 func sendResult(out map[string]any, err error) map[string]any {
+	if err != nil && uncertainSend(err) {
+		// wacli had the message and did not say how it went: it may be on
+		// WhatsApp already. Nothing sends it again on its own.
+		return textResult(map[string]any{
+			"sent":  "uncertain",
+			"error": err.Error(),
+			"next":  "do not send it again right away: the message may have reached WhatsApp without the confirmation coming back. Check with get_chat_messages whether it is in the conversation, and send again only if it is not",
+		}, true)
+	}
 	if err != nil {
 		return toolError("%v", err)
 	}
@@ -653,6 +662,15 @@ func sendResult(out map[string]any, err error) map[string]any {
 	}
 	out["note"] = "accepted by WhatsApp; that is not yet confirmation of delivery"
 	return textResult(out, false)
+}
+
+// uncertainSend reports whether a send's error leaves open that it went out:
+// wacli was stopped by the time limit or the caller hanging up, or answered
+// something unreadable. An error wacli itself reported is a send that did
+// not happen.
+func uncertainSend(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+		strings.Contains(err.Error(), "could not read wacli's answer")
 }
 
 func (s *Server) sendText(ctx context.Context, a arguments) map[string]any {
@@ -707,11 +725,19 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	var up *upload
 	if isUploadRef(a.URL) {
 		var err error
-		if up, err = s.uploadSource(ctx, a.URL); err != nil {
+		if up, err = s.uploadSource(ctx, a.URL, !a.DryRun); err != nil {
 			return toolError("%v", err)
 		}
+		if !a.DryRun {
+			// Sent, an upload is deleted; a send that failed, or that may
+			// or may not have gone out, keeps it until its hour is up.
+			defer func() { s.uploads.release(up.id, sentOK) }()
+		}
 		if sticker && !isWebP(up.path) {
-			return toolError("a sticker must be a WebP image, and %s is not one", up.name)
+			return toolError("a sticker must be a WebP image, and %s is not one", up.display)
+		}
+		if !fitsType(as, up.mime) {
+			return toolError("the uploaded file is %s, which WhatsApp does not show as %s: send it as a document, or upload the right file", up.mime, as)
 		}
 	} else if fromRemote(ctx) {
 		src := strings.TrimSpace(a.URL)
@@ -753,14 +779,7 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	}
 	path, cleanup := "", func() {}
 	if up != nil {
-		// Sent, an upload is deleted; a send that fails keeps it for another
-		// try within its hour.
 		path = up.path
-		defer func() {
-			if sentOK {
-				s.uploads.remove(up.id)
-			}
-		}()
 	} else {
 		var err error
 		if path, cleanup, err = s.fetchFile(ctx, a.URL, a.Filename); err != nil {

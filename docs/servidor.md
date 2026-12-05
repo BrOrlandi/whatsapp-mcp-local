@@ -311,8 +311,10 @@ arquivo (`--key-file`).
   comando `curl` que manda o arquivo para um endereço que vale uma vez, por 15
   minutos, e devolve uma referência `upload:…`; a ferramenta roda o comando e
   envia com essa referência. Isso funciona nas ferramentas que rodam comandos
-  (Claude Code, Codex, Cursor); o Claude no navegador e o ChatGPT não rodam, e
-  para eles o arquivo precisa estar num endereço `https`. Veja
+  (Claude Code, Codex, Cursor). No Claude Desktop ligado pela ponte
+  (`whatsapp-mcp bridge --url`), a ponte manda o arquivo sozinha, sem comando.
+  O Claude no navegador e o ChatGPT não rodam comandos nem têm a ponte: para
+  eles o arquivo precisa estar num endereço `https`. Veja
   [Enviar arquivos](#enviar-arquivos).
 - Mídias e exportações chegam como um link no endereço público, que vale por
   dez minutos e não pede senha.
@@ -347,6 +349,12 @@ traz a referência, para o `url` do `send_media_message`:
 - No proxy, deixe passar um corpo desse tamanho: o nginx aceita só 1 MB se
   você não disser outra coisa (`client_max_body_size 110m;`). O túnel da
   Cloudflare, no plano grátis, aceita até 100 MB por pedido.
+- Um envio que pode ter chegado ao WhatsApp sem a confirmação voltar responde
+  `"sent": "uncertain"`: nada é reenviado sozinho, e o arquivo fica até a hora
+  acabar, para a ferramenta conferir a conversa e só então decidir.
+
+Os detalhes (contratos, modelo de ameaças, limites, como desligar) estão em
+[upload-de-arquivos.md](upload-de-arquivos.md).
 
 ## Conexões
 

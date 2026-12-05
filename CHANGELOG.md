@@ -14,12 +14,22 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   ela pede para enviar um arquivo do seu computador, o servidor responde com
   um comando que manda o arquivo para ele (válido uma vez, por 15 minutos);
   a ferramenta roda esse comando e envia o arquivo no WhatsApp. Funciona nas
-  ferramentas que rodam comandos, como o Claude Code, o Codex e o Cursor. O
-  arquivo fica no servidor só até ser enviado, ou por uma hora, e só a
-  conexão que o mandou consegue usá-lo; uma conexão *Só ler* não manda
-  arquivos. Scripts com uma chave também podem mandar o arquivo direto para
-  `/mcp/files` (veja [docs/servidor.md](docs/servidor.md)). O limite é o do
+  ferramentas que rodam comandos, como o Claude Code, o Codex e o Cursor. No
+  Claude Desktop ligado ao servidor pela ponte (`whatsapp-mcp bridge --url`),
+  a ponte manda o arquivo sozinha, sem comando nenhum. O arquivo fica no
+  servidor só até ser enviado, ou por uma hora, e só a conexão que o mandou
+  consegue usá-lo; uma conexão *Só ler* não manda arquivos. Scripts com uma
+  chave também podem mandar o arquivo direto para `/mcp/files` (veja
+  [docs/servidor.md](docs/servidor.md#enviar-arquivos)). O limite é o do
   WhatsApp, 100 MiB.
+
+### Mudado
+
+- **Envio sem confirmação não é tratado como falha.** Quando uma mensagem
+  pode ter chegado ao WhatsApp mas a confirmação não voltou (demorou demais,
+  por exemplo), a ferramenta de IA fica sabendo que o envio é incerto e é
+  orientada a conferir a conversa antes de mandar de novo, em vez de reenviar
+  e duplicar a mensagem.
 
 ### Corrigido
 

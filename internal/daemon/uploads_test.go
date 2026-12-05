@@ -204,6 +204,51 @@ func TestALocalUpload(t *testing.T) {
 	}
 }
 
+// A send that may have gone out without its confirmation is reported as
+// uncertain, is not tried again on its own, and keeps the upload for a
+// deliberate retry. An upload cut off halfway leaves nothing.
+func TestAnUncertainSendOfAnUpload(t *testing.T) {
+	d := startServerMode(t, true)
+	seedStore(t, d.cfg.StoreDir)
+	h := d.PublicHandler()
+	key, _, _ := public.CreateKey(context.Background(), d.primary.st, "Writer", false, time.Now())
+	up := uploadAnswer(t, serveAgent(h, uploadRequest("/mcp/files?name=a.png", bytes.NewReader([]byte("\x89PNG\r\n\x1a\nxxxx")), map[string]string{"Authorization": "Bearer " + key})))
+	_ = os.WriteFile(filepath.Join(d.cfg.StoreDir, "SEND_UNREADABLE"), nil, 0o600)
+	res, isErr := sendMediaCall(t, h, key, up["url"].(string), false)
+	if !isErr || res["sent"] != "uncertain" {
+		t.Fatalf("an unconfirmed send: %v", res)
+	}
+	b, _ := os.ReadFile(filepath.Join(d.cfg.StoreDir, "args.log"))
+	if n := strings.Count(string(b), "send file"); n != 1 {
+		t.Errorf("wacli was asked to send %d times", n)
+	}
+	if res, isErr := sendMediaCall(t, h, key, up["url"].(string), true); isErr {
+		t.Errorf("the upload is gone after an uncertain send: %v", res)
+	}
+
+	cut := &cutBody{}
+	rec := serveAgent(h, uploadRequest("/mcp/files?name=b.bin", cut, map[string]string{"Authorization": "Bearer " + key}))
+	if rec.Code == http.StatusCreated {
+		t.Fatalf("a cut upload was kept: %s", rec.Body)
+	}
+	left, _ := os.ReadDir(filepath.Join(d.cfg.DataDir, "uploads"))
+	if len(left) != 1 {
+		t.Errorf("after a cut upload the folder holds %d uploads, want the one kept", len(left))
+	}
+}
+
+// cutBody is a client that hangs up after a few kilobytes.
+type cutBody struct{ n int }
+
+func (c *cutBody) Read(p []byte) (int, error) {
+	if c.n > 8192 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	n := copy(p, bytes.Repeat([]byte{1}, len(p)))
+	c.n += n
+	return n, nil
+}
+
 // With a local token, an upload on the local address needs it, like /mcp.
 func TestALocalUploadTakesTheToken(t *testing.T) {
 	d := startWithToken(t, localToken)

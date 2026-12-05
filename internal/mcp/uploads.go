@@ -65,6 +65,7 @@ var (
 	errUploadsFull   = errors.New("too many files uploaded and not sent yet: send them, or wait for them to expire after an hour")
 	errUploadEmpty   = errors.New("the upload is empty: send the file as the request body (curl --data-binary @file) or as the file of a form (curl -F file=@file)")
 	errUploadTooBig  = errors.New("the file is larger than WhatsApp's 100 MiB limit")
+	errUploadBusy    = errors.New("this upload is being sent right now by another call: wait for that send's answer instead of sending it again")
 )
 
 type uploads struct {
@@ -75,6 +76,8 @@ type uploads struct {
 	inFlight map[string]int
 	total    int64
 	now      func() time.Time
+	// ttl is how long an upload is kept unsent; tests shorten it.
+	ttl time.Duration
 }
 
 type upload struct {
@@ -85,6 +88,10 @@ type upload struct {
 	size                                 int64
 	expires                              time.Time
 	timer                                *time.Timer
+	// sending is set while a send has the file: another send of it waits
+	// for that one's answer, and expiry leaves the file until it ends
+	// (expired).
+	sending, expired bool
 }
 
 type uploadTicket struct {
@@ -98,7 +105,7 @@ func newUploads(dir string) *uploads {
 	if dir != "" {
 		_ = os.RemoveAll(dir)
 	}
-	return &uploads{dir: dir, files: map[string]*upload{}, tickets: map[string]uploadTicket{}, inFlight: map[string]int{}, now: time.Now}
+	return &uploads{dir: dir, files: map[string]*upload{}, tickets: map[string]uploadTicket{}, inFlight: map[string]int{}, now: time.Now, ttl: uploadTTL}
 }
 
 // folder is where uploads are kept, or "" before the first one.
@@ -258,8 +265,8 @@ func (u *uploads) receive(owner, name string, body io.Reader) (*upload, error) {
 	up := &upload{id: id, owner: owner, name: name, display: display, path: path, mime: kind, size: written}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	up.expires = u.now().Add(uploadTTL)
-	up.timer = time.AfterFunc(uploadTTL, func() { u.remove(id) })
+	up.expires = u.now().Add(u.ttl)
+	up.timer = time.AfterFunc(u.ttl, func() { u.expire(id) })
 	u.files[id] = up
 	u.total += written
 	return up, nil
@@ -274,21 +281,99 @@ func readError(err error) error {
 	return err
 }
 
-// take is an upload of owner's, by its reference; one of another
-// connection's is answered as one that does not exist.
+// uploadID is the id in a reference, which must be one this server makes
+// (32 hex digits): anything else is never looked up.
+func uploadID(ref string) (string, bool) {
+	id := strings.TrimSpace(ref)
+	if len(id) >= len(uploadRef) && strings.EqualFold(id[:len(uploadRef)], uploadRef) {
+		id = strings.TrimSpace(id[len(uploadRef):])
+	}
+	if len(id) != 32 {
+		return "", false
+	}
+	for _, c := range id {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return "", false
+		}
+	}
+	return id, true
+}
+
+// take is an upload of owner's, by its reference, to look at (a draft); one
+// of another connection's is answered as one that does not exist.
 func (u *uploads) take(owner, ref string) (*upload, error) {
-	id := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ref), uploadRef))
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	f, ok := u.files[id]
-	if !ok || f.owner != owner || u.now().After(f.expires) {
-		return nil, errUploadUnknown
+	f, err := u.lookup(owner, ref)
+	if err != nil {
+		return nil, err
 	}
 	copied := *f
 	return &copied, nil
 }
 
-// remove deletes an upload, once it was sent or expired.
+func (u *uploads) lookup(owner, ref string) (*upload, error) {
+	id, ok := uploadID(ref)
+	if !ok {
+		return nil, errUploadUnknown
+	}
+	f, ok := u.files[id]
+	if !ok || f.owner != owner || f.expired || u.now().After(f.expires) {
+		return nil, errUploadUnknown
+	}
+	return f, nil
+}
+
+// claim takes an upload to send it: one send at a time per upload, so two
+// calls with the same reference never send it twice at once. release must
+// follow.
+func (u *uploads) claim(owner, ref string) (*upload, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	f, err := u.lookup(owner, ref)
+	if err != nil {
+		return nil, err
+	}
+	if f.sending {
+		return nil, errUploadBusy
+	}
+	f.sending = true
+	copied := *f
+	return &copied, nil
+}
+
+// release ends a send of an upload: sent, the file is deleted; not sent, or
+// not known to be (an uncertain send), it stays until its hour is up, for a
+// deliberate retry, unless it expired meanwhile.
+func (u *uploads) release(id string, sent bool) {
+	u.mu.Lock()
+	f, ok := u.files[id]
+	if ok {
+		f.sending = false
+	}
+	gone := ok && (sent || f.expired)
+	u.mu.Unlock()
+	if gone {
+		u.remove(id)
+	}
+}
+
+// expire is an upload's hour ending: deleted, unless a send has it, which
+// deletes it when it ends.
+func (u *uploads) expire(id string) {
+	u.mu.Lock()
+	f, ok := u.files[id]
+	busy := ok && f.sending
+	if busy {
+		f.expired = true
+	}
+	u.mu.Unlock()
+	if ok && !busy {
+		u.remove(id)
+	}
+}
+
+// remove deletes an upload.
 func (u *uploads) remove(id string) {
 	u.mu.Lock()
 	f, ok := u.files[id]
@@ -301,6 +386,23 @@ func (u *uploads) remove(id string) {
 	if ok {
 		_ = os.RemoveAll(filepath.Dir(f.path))
 	}
+}
+
+// fitsType reports whether an upload's content is the kind of media it is
+// sent as: a PDF is not sent as a picture. A document may be anything, and
+// a sticker is checked as WebP on its own.
+func fitsType(as, kind string) bool {
+	base, _, _ := strings.Cut(kind, ";")
+	switch as {
+	case "image":
+		return strings.HasPrefix(base, "image/")
+	case "video":
+		return strings.HasPrefix(base, "video/")
+	case "audio":
+		// An m4a reads as MP4, an Opus voice note as Ogg.
+		return strings.HasPrefix(base, "audio/") || base == "video/mp4" || base == "application/ogg" || base == "video/webm"
+	}
+	return true
 }
 
 // sniffType is a file's type read from its first bytes; when they say
@@ -489,11 +591,15 @@ func uploadJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// uploadSource resolves an upload:<id> reference of the caller's.
-func (s *Server) uploadSource(ctx context.Context, ref string) (*upload, error) {
+// uploadSource resolves an upload:<id> reference of the caller's; to send
+// it, it is claimed, and the send must release it.
+func (s *Server) uploadSource(ctx context.Context, ref string, send bool) (*upload, error) {
 	owner, ok := uploadOwner(caller.From(ctx))
 	if !ok {
 		return nil, errUploadUnknown
+	}
+	if send {
+		return s.uploads.claim(owner, ref)
 	}
 	return s.uploads.take(owner, ref)
 }

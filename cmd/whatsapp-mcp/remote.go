@@ -153,9 +153,10 @@ func bridgeOptions(cfg config, args []string) (bridge.Options, error) {
 	}
 	address := u.String()
 	return bridge.Options{
-		URL:        func() string { return address },
-		Token:      key,
-		NotRunning: fmt.Sprintf("the WhatsApp MCP server at %s does not answer; check the address and that the server is up", address),
+		URL:         func() string { return address },
+		Token:       key,
+		UploadFiles: true,
+		NotRunning:  fmt.Sprintf("the WhatsApp MCP server at %s does not answer; check the address and that the server is up", address),
 	}, nil
 }
 

@@ -98,6 +98,12 @@ func (c *CLI) Run(ctx context.Context, args ...string) (data json.RawMessage, er
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("wacli %s did not finish in time: %w", strings.Join(args, " "), ctx.Err())
 	}
+	if runErr == nil && len(bytes.TrimSpace(stdout.Bytes())) > 0 {
+		// It finished without an error and said something unreadable: what
+		// it did is not known (a send may have gone out).
+		command, _ := commandShape(args)
+		return nil, fmt.Errorf("could not read wacli's answer to %s", command)
+	}
 	detail := lastLine(stderr.String())
 	if detail == "" && runErr != nil {
 		detail = runErr.Error()
