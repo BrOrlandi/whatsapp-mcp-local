@@ -34,8 +34,10 @@ case "$(uname -s)" in
       # libstdc++ and winpthreads are linked into the binary, so it needs no
       # MSVC runtime (no MSVCP140, VCRUNTIME140 or VCOMP140 to install).
       # CPU baseline: AVX2/FMA/F16C, available on any x86 CPU since ~2013.
+      # Without CMAKE_SYSTEM_PROCESSOR, ggml does not know the target is x86
+      # and builds its generic code, about 3.5 times slower, ignoring them.
       flags+=(
-        -DCMAKE_SYSTEM_NAME=Windows
+        -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64
         -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc
         -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++
         -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
@@ -51,7 +53,11 @@ case "$(uname -s)" in
     fi
     ;;
 esac
-cmake -S "$src" -B "$WORK/build" "${flags[@]}" >/dev/null
+cmake -S "$src" -B "$WORK/build" "${flags[@]}" >"$WORK/configure.log" 2>&1 || { tail -20 "$WORK/configure.log" >&2; exit 1; }
+if grep -q "Unknown CPU architecture" "$WORK/configure.log"; then
+  echo "ggml would build its generic, slow code: the target CPU is not set" >&2
+  exit 1
+fi
 cmake --build "$WORK/build" --config Release -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" --target whisper-cli >/dev/null
 bin="whisper-cli"
 [ "${WHISPER_CROSS_WINDOWS:-}" = "1" ] && bin="whisper-cli.exe"
