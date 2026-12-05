@@ -576,7 +576,7 @@ func (e *Engine) RemoteStatus(ctx context.Context, fresh bool) RemoteStatus {
 		st.Reachable, st.Ready, st.Accel, st.Engine, st.Version = true, m.ready(), m.Accel, m.Engine, m.Version
 		switch {
 		case !st.Ready && m.Unavailable != "":
-			st.Error, st.Reason = "the transcription server cannot run its engine: local transcription does not work on Windows yet", "unavailable"
+			st.Error, st.Reason = "the transcription server cannot run its engine: run `whatsapp-mcp transcription install` there to fetch it again", "unavailable"
 		case !st.Ready:
 			st.Error, st.Reason = "the transcription server has no transcription installed: run `whatsapp-mcp transcription install` there", "not_installed"
 		case s.Mode == ModeOpenAI && len(m.Data) > 0 && !m.has(s.Model):

@@ -141,20 +141,19 @@ func (s *Server) transcribeAudio(ctx context.Context, a arguments) map[string]an
 // noEngineAnswer is transcribe_audio's answer when nothing can transcribe:
 // what is wrong and the steps the AI can take or walk the user through. st
 // is this computer's engine: not installed, or installed but unable to run
-// here (a Windows without the Visual C++ runtime), where installing again
-// does not help.
+// here, where installing again fetches the programs anew.
 func noEngineAnswer(st localasr.Status, base string) map[string]any {
 	settings := "In the WhatsApp MCP app, open Configurações (the gear in the top right corner), Transcrição de áudio (in a browser: " + base + "/configuracoes#transcricao)"
 	elsewhere := "send voice notes to any OpenAI-compatible server (\"Em um servidor compatível com a OpenAI\"), such as a Mac with an Apple chip running `whatsapp-mcp transcription serve`, or to OpenAI with the user's own API key (\"Na OpenAI\"); on the command line: `whatsapp-mcp transcription remote <address>` or `whatsapp-mcp transcription openai`."
 	download := "Or, without changing any setting, call download_media for this message: it gives the voice note as a file, and you can transcribe it with your own tools."
 	if st.Unavailable != "" {
 		return map[string]any{
-			"error":       "local transcription is not available on this computer yet: it does not work on Windows yet (the engine cannot start here)",
+			"error":       "local transcription is not available on this computer: the transcription engine installed here does not start",
 			"unavailable": st.Unavailable,
 			"setup": []string{
-				settings + ", click Trocar onde transcrever and choose where voice notes go instead: " + elsewhere,
+				settings + ", and click Instalar a transcrição local: it downloads the engine again (a few MB) and tests it. On the command line: `whatsapp-mcp transcription install`.",
+				"If it still does not start, in the same section click Trocar onde transcrever and choose where voice notes go instead: " + elsewhere,
 				download,
-				"Installing transcription again on this computer does not help.",
 			},
 		}
 	}

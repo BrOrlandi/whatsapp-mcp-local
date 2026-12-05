@@ -32,7 +32,7 @@ leaves your network.
 | Intel Mac | same macOS package; not measured | Maybe; test first |
 | Linux (amd64 or arm64) | processor only: the Linux package does not use a GPU | Only if this computer is much stronger than the one running WhatsApp MCP |
 | Linux with an NVIDIA card | the package does not use the card | Prefer one of the [alternatives](#alternatives) with CUDA |
-| Windows | local transcription is not supported yet ([issue #14](https://github.com/BrOrlandi/whatsapp-mcp-local/issues/14)) | No; this guide does not cover Windows |
+| Windows (from 1.10) | processor only (AVX2); the package does not use a GPU | Only if that computer is much stronger than the one running WhatsApp MCP; this guide does not cover Windows |
 
 What it needs:
 

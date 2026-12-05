@@ -965,7 +965,8 @@ func ajudaASROf(s localasr.Settings, st localasr.Status, serverMode bool) ajudaA
 		}
 		v.Line = i18n.Tf("Os áudios vão para o servidor de transcrição em %s.", host)
 	case st.Unavailable != "":
-		v.Line = i18n.T("A transcrição neste computador ainda não funciona no Windows. Escolha um servidor compatível com a OpenAI ou a OpenAI, ou peça à sua ferramenta de IA que transcreva os áudios do jeito dela.")
+		v.Line = i18n.T("O programa de transcrição não abriu neste computador. Instale a transcrição de novo para baixá-lo outra vez.")
+		v.Action, v.Href = i18n.T("Instalar a transcrição"), "/configuracoes#transcricao"
 	case st.Ready && serverMode:
 		v.Line = i18n.T("Os áudios são transcritos neste servidor, sem sair dele.")
 	case st.Ready:
@@ -1130,8 +1131,8 @@ func (p *Panel) configuracoes(w http.ResponseWriter, r *http.Request) (string, a
 	var local localasr.Status
 	asrView := transcriptionView{Mode: localasr.ModeLocal, OpenAIModels: localasr.OpenAIModels}
 	if asr := p.Server.ASR(); asr != nil {
-		// The page opening is when the engine is tested again: someone who
-		// installed the Visual C++ runtime sees transcription come back.
+		// The page opening is when the engine is tested again: one that
+		// failed for a reason now gone is seen working again.
 		asr.Recheck()
 		local = asr.Status()
 		asrView = viewOf(asr.Settings(), p.DataDir)

@@ -227,12 +227,9 @@ portugués).
   Actívalo en *Configuración › Transcripción de audio*: la app descarga Whisper
   (unos 600 MB, una sola vez) y transcribe sin que el audio salga de la
   computadora, usando los nombres de la conversación como contexto para
-  escribirlos bien. Con la GPU de la Mac o una tarjeta NVIDIA tarda segundos; solo con
-  el procesador, más o menos lo que dura el audio. En Windows, la
-  transcripción en esta computadora todavía no funciona en todas las
-  computadoras (necesita un componente de Microsoft que un Windows nuevo no
-  tiene); la app avisa cuando es el caso, y puedes usar un servidor compatible
-  con OpenAI u OpenAI. El arreglo está pedido en un issue en GitHub.
+  escribirlos bien. Con la GPU de la Mac tarda segundos; solo con el
+  procesador (en Windows y Linux), más o menos lo que dura el audio, o más en
+  una computadora antigua.
 - **La computadora tiene que estar encendida** para recibir mensajes. Si se
   apaga por poco tiempo, WhatsApp entrega lo pendiente cuando vuelve.
 - **Funciona con Claude Desktop y Claude Code** en esta computadora, y con

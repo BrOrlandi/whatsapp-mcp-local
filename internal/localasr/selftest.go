@@ -16,10 +16,10 @@ import (
 // Why the engine is installed but cannot run here (Status.Unavailable).
 const (
 	// UnavailableWindowsRuntime: Windows could not load a library the engine
-	// needs, the Microsoft Visual C++ runtime (exit 0xC0000135). The Windows
-	// package uses whisper.cpp's official build, which needs it; until that
-	// package is rebuilt (an issue on GitHub asks for help), transcription on
-	// such a computer is not available.
+	// needs (exit 0xC0000135). The sidecars-1 package used whisper.cpp's
+	// official build, which needs the Microsoft Visual C++ runtime; from
+	// sidecars-2 the engine is one static program, and installing again
+	// replaces the old one.
 	UnavailableWindowsRuntime = "windows-runtime"
 	// UnavailableEngine: the engine did not start for another reason.
 	UnavailableEngine = "engine-failed"
@@ -34,9 +34,9 @@ var ErrUnavailable = errors.New("local transcription is not available on this co
 const statusDLLNotFound = 0xC0000135
 
 // selfTestOn says whether the engine is run once before it counts as ready.
-// Only on Windows, where the published package depends on a runtime that a
-// clean install lacks; elsewhere the engine is one self-contained program
-// and nothing changes. A variable so tests can turn it on.
+// Only on Windows, where the package of sidecars-1 depended on a runtime
+// that a clean install lacks, and an antivirus can still stop a program;
+// elsewhere nothing changes. A variable so tests can turn it on.
 var selfTestOn = runtime.GOOS == "windows"
 
 // selfTestTimeout bounds the test. Past it the answer is unknown (an
@@ -186,7 +186,7 @@ func failureText(out []byte, err error, n int) string {
 // the AI and the log; the panel says it in its own words.
 func unavailableError(reason string) error {
 	if reason == UnavailableWindowsRuntime {
-		return fmt.Errorf("%w: the engine cannot start on this Windows (a library is missing: the Microsoft Visual C++ runtime); local transcription does not work on Windows yet", ErrUnavailable)
+		return fmt.Errorf("%w: the engine cannot start on this Windows (a library is missing: the Microsoft Visual C++ runtime, which the engine of sidecars-1 needed); install transcription again to fetch the current engine", ErrUnavailable)
 	}
-	return fmt.Errorf("%w: the engine does not start here", ErrUnavailable)
+	return fmt.Errorf("%w: the engine does not start here; install transcription again to fetch it anew", ErrUnavailable)
 }

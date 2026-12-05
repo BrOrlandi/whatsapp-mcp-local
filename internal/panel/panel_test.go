@@ -630,7 +630,7 @@ func TestAjudaSaysWhereVoiceNotesGo(t *testing.T) {
 		{"here", local, localasr.Status{Supported: true, Ready: true}, false, "Os áudios são transcritos neste computador, sem sair dele.", "/configuracoes#asr-dialog"},
 		{"server", local, localasr.Status{Supported: true, Ready: true}, true, "Os áudios são transcritos neste servidor, sem sair dele.", "/configuracoes#asr-dialog"},
 		{"not installed", local, localasr.Status{Supported: true}, false, "A transcrição ainda não está instalada.", "/configuracoes#transcricao"},
-		{"windows", local, localasr.Status{Supported: true, Unavailable: "windows-runtime"}, false, "A transcrição neste computador ainda não funciona no Windows. Escolha um servidor compatível com a OpenAI ou a OpenAI, ou peça à sua ferramenta de IA que transcreva os áudios do jeito dela.", "/configuracoes#asr-dialog"},
+		{"does not start", local, localasr.Status{Supported: true, Unavailable: "windows-runtime"}, false, "O programa de transcrição não abriu neste computador. Instale a transcrição de novo para baixá-lo outra vez.", "/configuracoes#transcricao"},
 		{"remote", localasr.Settings{Mode: localasr.ModeRemote, URL: "https://transcricao.exemplo.com/v1"}, localasr.Status{}, false, "Os áudios vão para o servidor de transcrição em transcricao.exemplo.com.", "/configuracoes#asr-dialog"},
 		{"openai", localasr.Settings{Mode: localasr.ModeOpenAI}, localasr.Status{}, false, "Os áudios vão para a OpenAI.", "/configuracoes#asr-dialog"},
 		{"from env", localasr.Settings{Mode: localasr.ModeOpenAI, FromEnv: true}, localasr.Status{}, true, "Os áudios vão para a OpenAI.", "/configuracoes#transcricao"},

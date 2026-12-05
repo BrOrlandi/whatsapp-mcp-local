@@ -186,7 +186,7 @@ func evaluate(in healthInputs) Health {
 			add("transcription", "ok", fmt.Sprintf("%s is not usable (%s): voice notes are transcribed on this computer meanwhile, which can be much slower", rs.Where(), rs.Error),
 				"if it should be answering: "+fix)
 		case in.LocalUnavailable:
-			add("transcription", "warn", fmt.Sprintf("%s is not usable (%s), and local transcription is not available on this computer (it does not work on Windows yet): voice notes cannot be transcribed meanwhile", rs.Where(), rs.Error), fix+"; meanwhile download_media gives a voice note as a file to transcribe another way")
+			add("transcription", "warn", fmt.Sprintf("%s is not usable (%s), and local transcription is not available on this computer (its engine does not start; installing transcription again fetches it anew): voice notes cannot be transcribed meanwhile", rs.Where(), rs.Error), fix+"; meanwhile download_media gives a voice note as a file to transcribe another way")
 		default:
 			add("transcription", "warn", fmt.Sprintf("%s is not usable (%s), and transcription is not installed on this computer: voice notes cannot be transcribed meanwhile", rs.Where(), rs.Error), fix)
 		}

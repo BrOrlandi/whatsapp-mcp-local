@@ -547,8 +547,8 @@
     var mode = card.getAttribute("data-asr-mode") || "local";
     var supported = card.hasAttribute("data-asr-supported");
     var ready = card.hasAttribute("data-asr-local-ready");
-    // Installed, but the engine does not start on this computer (a Windows
-    // without the Visual C++ runtime): the card points at the other places.
+    // Installed, but the engine does not start on this computer: the card
+    // says so and offers to install it again, which fetches it anew.
     var unavailable = card.hasAttribute("data-asr-unavailable");
     var state = box.querySelector("[data-asr-remote-state]");
     var opener = box.querySelector("[data-asr-open]");
@@ -571,7 +571,8 @@
       hide("[data-asr-pill=missing]", on || !supported || unavailable);
       hide("[data-asr-pill=unavailable]", on || (supported && !unavailable));
       hide("[data-asr-ready]", !ready || offsite);
-      hide("[data-asr-missing]", ready || unavailable);
+      hide("[data-asr-missing]", ready);
+      hide("[data-asr-missing-text]", unavailable);
       hide("[data-asr-unavailable-note]", !unavailable || offsite);
       hide("[data-asr-cpu]", offsite || unavailable);
       hide("[data-asr-howto]", !((supported && !unavailable) || offsite));
@@ -582,7 +583,7 @@
         h.hidden = (h.getAttribute("data-asr-local-hint") === "unavailable") !== unavailable;
       });
       if (!offsite && state) state.textContent = describe(mode, null).text;
-      var installing = supported && !ready && !unavailable && !offsite;
+      var installing = supported && !ready && !offsite;
       weigh(install, !offsite);
       weigh(opener, !installing);
     };
@@ -600,7 +601,7 @@
       var why;
       if (remote.reason === "refused") why = mode === "openai" ? t("A OpenAI recusou a chave da API. Confira a chave em Trocar onde transcrever.") : t("O servidor recusou a chave. Confira a chave em Trocar onde transcrever.");
       else if (remote.reason === "not_installed") why = t("O servidor ainda não tem a transcrição instalada.");
-      else if (remote.reason === "unavailable") why = t("O servidor não consegue transcrever: a transcrição local ainda não funciona no Windows.");
+      else if (remote.reason === "unavailable") why = t("O servidor não consegue transcrever: o programa de transcrição não abriu nele. Instale a transcrição de novo no servidor.");
       else if (remote.reason === "model") why = t("Esta chave da OpenAI não pode usar o modelo escolhido.");
       else if (remote.reason === "not_compatible") why = t("O programa nesse endereço não transcreve áudios. Confira o endereço em Trocar onde transcrever.");
       else why = t("%s não está respondendo agora.", where);

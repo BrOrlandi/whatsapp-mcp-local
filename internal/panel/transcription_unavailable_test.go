@@ -41,8 +41,9 @@ func visible(card, attr string) bool {
 	return !strings.Contains(tag, " hidden")
 }
 
-// A Windows where the engine cannot start: the card says Indisponível, says
-// in plain words what to do instead, and no longer offers to install.
+// An engine that cannot start here (a Windows with the sidecars-1 build and
+// no Visual C++ runtime): the card says Indisponível, says it in plain words,
+// and offers to install again, which fetches the programs anew.
 func TestTranscriptionCardWhenTheEngineIsUnavailable(t *testing.T) {
 	card := settingsWith(t, localasr.Status{Supported: true, Accel: "cpu", Missing: []string{"modelo"}, Unavailable: localasr.UnavailableWindowsRuntime})
 	for attr, want := range map[string]bool{
@@ -50,7 +51,9 @@ func TestTranscriptionCardWhenTheEngineIsUnavailable(t *testing.T) {
 		`data-asr-pill="on"`:          false,
 		`data-asr-pill="missing"`:     false,
 		`data-asr-unavailable-note`:   true,
-		`data-asr-missing`:            false,
+		`data-asr-missing`:            true,
+		`data-asr-missing-text`:       false,
+		`data-asr-install`:            true,
 		`data-asr-cpu`:                false,
 		`data-asr-howto`:              false,
 		`data-asr-install-error`:      false,
@@ -59,13 +62,15 @@ func TestTranscriptionCardWhenTheEngineIsUnavailable(t *testing.T) {
 			t.Errorf("%s visible: %v, want %v", attr, !want, want)
 		}
 	}
-	for _, want := range []string{"data-asr-unavailable", "ainda não funciona no Windows", "Visual C++", "Os áudios ainda não podem ser transcritos.", "Ainda não funciona no Windows.", `data-asr-local-hint="ok" hidden`, `btn--ghost btn--small" href="#asr-dialog"`} {
+	for _, want := range []string{"data-asr-unavailable", "não abriu neste computador", "Instalar a transcrição local", "Os áudios ainda não podem ser transcritos.", "O programa não abriu aqui.", `data-asr-local-hint="ok" hidden`, `btn--ghost btn--small" type="button" data-asr-install`, `btn--quiet btn--small" href="#asr-dialog"`} {
 		if !strings.Contains(card, want) {
 			t.Errorf("the card lacks %q", want)
 		}
 	}
-	if strings.Contains(card, "whisper.cpp") {
-		t.Error("the card names whisper.cpp")
+	for _, never := range []string{"whisper.cpp", "Visual C++", "Windows"} {
+		if strings.Contains(card, never) {
+			t.Errorf("the card names %s", never)
+		}
 	}
 }
 

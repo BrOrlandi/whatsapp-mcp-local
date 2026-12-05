@@ -102,13 +102,13 @@ func (s *Server) status(ctx context.Context, _ arguments) map[string]any {
 }
 
 // localTranscription is whatsapp_status's view of this computer's engine.
-// unavailable says it is installed but cannot run here, which installing
-// again does not fix.
+// unavailable says it is installed but cannot run here; installing again
+// fetches it anew.
 func localTranscription(st localasr.Status) map[string]any {
 	out := map[string]any{"ready": st.Ready, "supported": st.Supported, "missing": st.Missing, "accel": st.Accel, "engine": "whisper.cpp large-v3-turbo"}
 	if st.Unavailable != "" {
 		out["unavailable"] = st.Unavailable
-		out["note"] = "local transcription is not available on this computer: it does not work on Windows yet (the engine cannot start here). Voice notes can go to another computer or an OpenAI-compatible server, or to OpenAI (Configurações › Transcrição de áudio › Trocar onde transcrever), or download_media gives a voice note as a file to transcribe with your own tools."
+		out["note"] = "local transcription is not available on this computer: the engine installed here does not start. Installing it again (Configurações › Transcrição de áudio › Instalar a transcrição local, or `whatsapp-mcp transcription install`) downloads it anew. Meanwhile voice notes can go to an OpenAI-compatible server or to OpenAI (Trocar onde transcrever), or download_media gives a voice note as a file to transcribe with your own tools."
 	}
 	return out
 }

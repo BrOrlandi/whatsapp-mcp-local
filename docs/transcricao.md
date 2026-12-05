@@ -120,7 +120,7 @@ pode não estar mais lá: nesse caso o erro explica isso, e
 | Etapa | Programa | O que faz |
 |---|---|---|
 | conversão | `ffmpeg` | transforma o Ogg Opus do WhatsApp em WAV 16 kHz mono, o formato que o whisper.cpp lê |
-| transcrição | `whisper-cli` (whisper.cpp) | roda o modelo com `-l auto` (ou o idioma pedido) e `--prompt` com o contexto do nível escolhido: na GPU do Mac (Metal), numa placa NVIDIA (CUDA, no Windows) ou no processador, com todos os núcleos menos um |
+| transcrição | `whisper-cli` (whisper.cpp) | roda o modelo com `-l auto` (ou o idioma pedido) e `--prompt` com o contexto do nível escolhido: na GPU do Mac (Metal) ou no processador, com todos os núcleos menos um |
 | modelo | `ggml-large-v3-turbo-q5_0.bin` | Whisper large-v3-turbo quantizado, 574 MB, em `models/` na pasta de dados |
 
 Um áudio de cada vez: a GPU é compartilhada, então um segundo pedido espera o
@@ -192,49 +192,63 @@ transcrição local** (ou roda `whatsapp-mcp transcription install`):
 | Sistema | whisper-cli | Aceleração |
 |---|---|---|
 | macOS (universal) | compilado pelo projeto | Metal, na GPU |
-| Windows | o build oficial do whisper.cpp (ainda não funciona num Windows sem o runtime do Visual C++, abaixo) | CPU; CUDA quando há placa NVIDIA |
+| Windows (amd64; no ARM, emulado) | compilado pelo projeto, cruzado com MinGW-w64, estático | CPU (AVX2) |
 | Linux (amd64 e arm64) | compilado pelo projeto, estático | CPU |
 
 Se o `whisper-cli` e o `ffmpeg` já estiverem instalados no computador (pelo
 Homebrew, por exemplo), o app usa esses e só baixa o modelo. O motor está
 pronto quando os três existem e, no Windows, quando o teste abaixo passa.
 
-### Ainda não no Windows
+### Windows: um programa só, desde o sidecars-2
 
-O pacote do Windows usa o build oficial do whisper.cpp, que depende do runtime
-do Microsoft Visual C++ 2015 a 2022 (`MSVCP140`, `VCRUNTIME140`, `VCOMP140`).
-Um Windows limpo não tem esse runtime, e aí o `whisper-cli.exe` sai com
-0xC0000135 (`STATUS_DLL_NOT_FOUND`) antes de escrever qualquer coisa. Muitos
-computadores já têm o runtime, instalado por outro programa, e neles a
-transcrição local funciona. Refazer o pacote (CRT estático, sem OpenMP, como os
-de macOS e Linux) está pedido numa issue no GitHub, aberta para contribuições.
+Até o `sidecars-1`, o pacote do Windows era o build oficial do whisper.cpp, que
+depende do runtime do Microsoft Visual C++ 2015 a 2022 (`MSVCP140`,
+`VCRUNTIME140`, `VCOMP140`). Num Windows sem esse runtime, o `whisper-cli.exe`
+saía com 0xC0000135 (`STATUS_DLL_NOT_FOUND`) antes de escrever qualquer coisa
+([#14](https://github.com/BrOrlandi/whatsapp-mcp-local/issues/14)). Desde o
+`sidecars-2` (app 1.10), o `whisper-cli.exe` é compilado pelo projeto como os
+de macOS e Linux: cruzado com MinGW-w64, estático, sem OpenMP, com AVX2/FMA/F16C
+(`scripts/sidecars/build-windows.sh`, a partir da
+[#20](https://github.com/BrOrlandi/whatsapp-mcp-local/pull/20)). Ele só importa
+DLLs do próprio Windows (`KERNEL32`, `ADVAPI32`, `msvcrt`). Não há mais pacote
+CUDA: o do `sidecars-1` tinha a mesma dependência, e quem tem placa NVIDIA
+recebe o de CPU.
 
-Enquanto isso, desde a 1.9.6:
+O que fica, para um motor que não abre por outro motivo (um antivírus, um
+arquivo danificado):
 
 - **o motor é testado no Windows.** O app roda o `whisper-cli -h` depois de
-  baixar o pacote (cerca de 5 MB) e antes do modelo (574 MB), e de novo quando
-  as Configurações abrem e no primeiro uso depois que o app abre. O resultado
-  fica guardado pelo caminho, tamanho e data do programa; uma falha vale por
-  10 minutos ou até as Configurações abrirem de novo, para quem instalar o
-  runtime ver a transcrição voltar. Um teste que passa do limite não conta
-  como falha. Nos outros sistemas não há teste e nada muda;
+  baixar o pacote (cerca de 2,5 MB) e antes do modelo (574 MB), e de novo
+  quando as Configurações abrem e no primeiro uso depois que o app abre. O
+  resultado fica guardado pelo caminho, tamanho e data do programa; uma falha
+  vale por 10 minutos ou até as Configurações abrirem de novo. Um teste que
+  passa do limite não conta como falha. Nos outros sistemas não há teste;
 - **se ele não abre,** `localasr.Status` traz `ready: false` e `unavailable`
   (`windows-runtime` para 0xC0000135, `engine-failed` para outra falha), com
-  `supported` ainda verdadeiro. O card diz **Indisponível** e, em palavras
-  simples, que a transcrição neste computador ainda não funciona no Windows,
-  apontando para os outros dois modos; o detalhe (o runtime) fica no `(?)` e
-  no log. A instalação para antes do modelo, com um erro próprio;
+  `supported` ainda verdadeiro. O card diz **Indisponível**, que o programa
+  não abriu neste computador, e mantém o botão de instalar: instalar de novo
+  baixa os programas outra vez, mesmo do mesmo `sidecars-N`. A instalação
+  para antes do modelo, com um erro próprio;
 - **as ferramentas de IA também sabem:** `transcribe_audio` responde que a
-  transcrição local não está disponível neste computador, com os outros modos
-  e o `download_media`; o `whatsapp_status` traz `unavailable` e uma nota; o
-  `health` diz "not available" em vez de "not installed". O
-  `transcription serve` recusa começar, e o `/v1/health` de um que já rodava
-  traz `ready: false` e `unavailable`;
+  transcrição local não está disponível neste computador, que instalar de
+  novo baixa o motor outra vez, e os outros modos e o `download_media`; o
+  `whatsapp_status` traz `unavailable` e uma nota; o `health` diz "not
+  available" em vez de "not installed". O `transcription serve` recusa
+  começar, e o `/v1/health` de um que já rodava traz `ready: false` e
+  `unavailable`;
 - **nenhum erro vem vazio:** quando o programa não escreve nada, o erro diz
   como ele saiu (o código, e o runtime quando é 0xC0000135).
 
-Quem refizer o pacote do Windows tira esse aviso (o texto do card, do
-`transcribe_audio` e do `whatsapp_status`) no mesmo PR.
+### Atualizar os programas
+
+O registro da instalação (`bin/manifest.json`) guarda de que pacote os
+programas vieram: o endereço e, desde a 1.10, o sha256 do pacote. Quando o app
+abre e esse pacote não é o que a versão fixa para o sistema (um `sidecars-N`
+novo), ele troca os programas sozinho, em segundo plano, sem baixar o modelo,
+e apaga o que o pacote anterior tinha e o novo não (as DLLs do build oficial,
+no Windows). O `whatsapp-mcp transcription install` faz o mesmo, e o
+`transcription serve` pede para rodá-lo antes. Quem atualiza do `sidecars-1`
+no Windows recebe assim o motor que funciona sem o runtime.
 
 ## Os três modos
 

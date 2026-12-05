@@ -89,7 +89,7 @@ large-v3-turbo, usando os nomes da conversa como contexto (o
 [nível de contexto](transcricao.md#o-nível-de-contexto) só é escolhido no painel
 quando o áudio vai para um servidor ou para a OpenAI),
 e só quando você pede: na GPU
-do Mac, numa placa NVIDIA no Windows, ou no processador. O caminho completo, do pedido à revisão pelo Claude, está em
+do Mac ou no processador. O caminho completo, do pedido à revisão pelo Claude, está em
 [transcricao.md](transcricao.md).
 
 ## Dependências

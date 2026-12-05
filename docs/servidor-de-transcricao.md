@@ -31,7 +31,7 @@ transcrição. O áudio vai para o Mac, volta como texto, e não sai da sua rede
 | Mac com Intel | o pacote do macOS é o mesmo; não medido | Talvez; teste antes |
 | Linux (amd64 ou arm64) | só processador: o pacote do Linux não usa GPU | Só se esse computador for bem mais forte que o que roda o WhatsApp MCP |
 | Linux com placa NVIDIA | o pacote não usa a placa | Prefira uma das [alternativas](#alternativas) com CUDA |
-| Windows | a transcrição local ainda não é suportada ([issue #14](https://github.com/BrOrlandi/whatsapp-mcp-local/issues/14)) | Não; este guia não cobre Windows |
+| Windows (desde a 1.10) | só processador (AVX2); o pacote não usa GPU | Só se esse computador for bem mais forte que o que roda o WhatsApp MCP; este guia não cobre Windows |
 
 O que ele precisa:
 

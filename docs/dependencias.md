@@ -93,7 +93,7 @@ histórico antigo e para reenviar mídia que expirou.
 
 | Peça | Versão | Origem | Para que serve |
 |---|---|---|---|
-| whisper.cpp (`whisper-cli`) | 1.9.2 | compilado pelo projeto (macOS, Linux) ou o build oficial (Windows, que ainda não funciona sem o runtime do Visual C++), publicado num release `sidecars-N` | roda o modelo |
+| whisper.cpp (`whisper-cli`) | 1.9.2 | compilado pelo projeto (macOS, Linux e, desde o `sidecars-2`, Windows, cruzado com MinGW-w64 numa imagem Debian 13 fixada por digest), com o código fonte conferido por sha256, publicado num release `sidecars-N` | roda o modelo |
 | ffmpeg mínimo | 7.1.1 | compilado pelo projeto (`scripts/sidecars/build-ffmpeg.sh`) | converte o áudio do WhatsApp (Ogg Opus, AAC, MP3) para WAV 16 kHz |
 | Modelo `ggml-large-v3-turbo-q5_0.bin` | 574.041.195 bytes | Hugging Face, `ggerganov/whisper.cpp`, conferido por sha256 | o Whisper large-v3-turbo quantizado |
 
@@ -105,12 +105,12 @@ Riscos: as opções de linha de comando do `whisper-cli` podem mudar entre
 versões, por isso a versão é fixa e só muda com um novo `sidecars-N`. O modelo
 é baixado uma vez e não muda.
 
-Ainda não no Windows: o build oficial do whisper.cpp depende do runtime do
-Microsoft Visual C++ 2015 a 2022 (`MSVCP140`, `VCRUNTIME140`, `VCOMP140`), que
-um Windows limpo não tem. O app testa o `whisper-cli` antes de baixar o modelo
-e, se ele não abre, diz que a transcrição local não está disponível e aponta os
-outros modos ([transcricao.md](transcricao.md#ainda-não-no-windows)). Refazer
-o pacote está pedido numa issue no GitHub.
+No Windows, até o `sidecars-1` o pacote era o build oficial do whisper.cpp, que
+dependia do runtime do Microsoft Visual C++; desde o `sidecars-2` é um programa
+estático, sem runtime a instalar, e o app troca o antigo sozinho ao atualizar
+([transcricao.md](transcricao.md#windows-um-programa-só-desde-o-sidecars-2)).
+Compilar o Windows pede MinGW-w64 12 ou mais novo (o do Ubuntu 22.04 e do Debian
+12 não compila o whisper.cpp 1.9).
 
 ## Opcionais
 

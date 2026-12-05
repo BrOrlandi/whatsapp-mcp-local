@@ -221,13 +221,9 @@ Details in [Transcription](docs/transcricao.md#os-três-modos) (in Portuguese).
 - **Voice messages become text on your own computer, when you ask.** Turn it
   on in *Settings › Audio transcription*: the app downloads Whisper (about
   600 MB, once) and transcribes without the audio leaving the machine, using
-  the chat's names as context to spell them right. With a Mac's GPU or an
-  NVIDIA card it takes seconds; with the processor alone, about as long as the
-  audio itself. On Windows, transcription on this computer doesn't work on
-  every computer yet (it needs a Microsoft component that a fresh Windows
-  doesn't have); the app tells you when that's the case, and you can use an
-  OpenAI-compatible server or OpenAI instead. The fix is requested in an issue
-  on GitHub.
+  the chat's names as context to spell them right. With a Mac's GPU it takes
+  seconds; with the processor alone (on Windows and Linux), about as long as
+  the audio itself, or more on an older computer.
 - **The computer needs to be on** to receive messages. If it's off for a short
   while, WhatsApp delivers what was pending when it's back.
 - **It works with Claude Desktop and Claude Code** on this computer, and with
