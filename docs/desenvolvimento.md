@@ -220,13 +220,26 @@ os testes. O instalador do Windows não é assinado.
   docker run --rm --platform linux/$ARCH -v "$PWD:/src" -w /src wamcp-linux-build:$ARCH bash -c \
     'scripts/sidecars/build-whisper.sh out/linux-$ARCH && scripts/sidecars/build-ffmpeg.sh out/linux-$ARCH && scripts/sidecars/package.sh linux $ARCH out/linux-$ARCH pkg'
 
-  # Windows: ffmpeg cruzado com mingw; o whisper vem do release oficial
-  docker run --rm -v "$PWD:/src" -w /src wamcp-linux-build:arm64 bash -c \
-    'apt-get update -qq && apt-get install -y -qq mingw-w64 && scripts/sidecars/build-ffmpeg.sh out/win x86_64-w64-mingw32- &&
-     scripts/sidecars/package.sh windows amd64 out/win pkg && scripts/sidecars/package.sh windows amd64 out/win pkg cuda'
+  # Windows: whisper e ffmpeg cruzados com MinGW-w64 numa imagem Debian 13 fixada
+  # (a do build do Linux, Ubuntu 22.04, tem um MinGW velho demais); para se um
+  # dos dois importar uma DLL de runtime (MSVCP140, VCRUNTIME140, libstdc++…)
+  scripts/sidecars/build-windows.sh out && mv out/transcription_windows_amd64.zip pkg/
 
   scripts/sidecars/manifest.py sidecars-N pkg   # fixa os pacotes em internal/sidecar/manifest.json
   gh release create sidecars-N --latest=false --title "Transcrição (sidecars-N)" --notes "…" pkg/*
+  ```
+
+  Um `sidecars-N` pode trazer só os sistemas que mudaram: `manifest.py
+  sidecars-N pkg --keep <arquivo>…` mantém a entrada atual de cada pacote
+  nomeado (que continua apontando para o release que o publicou), e sem o
+  `--keep` falta de pacote é erro. Programas de outro pacote que o fixado são
+  trocados pelo app sozinho quando ele abre (`sidecar.Outdated`), então um
+  pacote republicado igual, com outro endereço, faria todo mundo baixá-lo de
+  novo à toa. O `sidecars-2` só trouxe o Windows:
+
+  ```sh
+  scripts/sidecars/manifest.py sidecars-2 pkg --keep transcription_darwin_universal.tar.gz \
+    transcription_linux_amd64.tar.gz transcription_linux_arm64.tar.gz
   ```
 
   Antes de publicar, `WAMCP_E2E_PACKAGES=pkg` testa a instalação e a

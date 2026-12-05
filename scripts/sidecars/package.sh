@@ -8,17 +8,21 @@
 #   scripts/sidecars/package.sh linux amd64 …
 #   scripts/sidecars/package.sh windows amd64 <dir with whisper-cli.exe and ffmpeg.exe> <out-dir>
 #
-# Build whisper-cli.exe with WHISPER_CROSS_WINDOWS=1 scripts/sidecars/build-whisper.sh
-# and ffmpeg.exe with scripts/sidecars/build-ffmpeg.sh before running this.
+# For Windows, scripts/sidecars/build-windows.sh builds both programs and
+# runs this. There is no CUDA package since sidecars-2: the one of sidecars-1
+# was whisper.cpp's official build, which needs the Visual C++ runtime.
 set -euo pipefail
-os="$1" arch="$2" in="$3" out="$(mkdir -p "$4" && cd "$4" && pwd)" variant="${5:-}"
+os="$1" arch="$2" in="$3" out="$(mkdir -p "$4" && cd "$4" && pwd)"
+if [ -n "${5:-}" ]; then
+  echo "no package variant is built (CUDA was dropped in sidecars-2)" >&2
+  exit 1
+fi
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
-name="transcription_${os}_${arch}${variant:+_$variant}"
+name="transcription_${os}_${arch}"
 if [ "$os" = windows ]; then
   mkdir -p "$stage/pkg"
-  cp "$in/whisper-cli.exe" "$in/ffmpeg.exe" "$stage/pkg/"
-  [ -f "$in/whisper.cpp-LICENSE.txt" ] && cp "$in/whisper.cpp-LICENSE.txt" "$stage/pkg/"
+  cp "$in/whisper-cli.exe" "$in/ffmpeg.exe" "$in/whisper.cpp-LICENSE.txt" "$stage/pkg/"
   (cd "$stage/pkg" && zip -q -r "$out/$name.zip" .)
   file="$out/$name.zip"
 else
