@@ -83,6 +83,26 @@ a=$(probe "http://$rh/download")
 b=$(probe "http://$ch/download")
 compare "http:// redirect" "${a//$rh/HOST}" "${b//$ch/HOST}"
 
+# A second visit is answered with a 304 from the validator of the first. Cloudflare drops the
+# ETag of HTML, so pages carry a Last-Modified there; files keep their ETag on both.
+revalidates() {
+  local url=$1 v
+  v=$(curl -s -o /dev/null -D - "$url" | grep -i '^etag:' | cut -d' ' -f2- | tr -d '\r')
+  if [[ -n $v ]]; then
+    curl -s -o /dev/null -w '%{http_code}' -H "If-None-Match: $v" "$url"
+    return
+  fi
+  v=$(curl -s -o /dev/null -D - "$url" | grep -i '^last-modified:' | cut -d' ' -f2- | tr -d '\r')
+  if [[ -n $v ]]; then
+    curl -s -o /dev/null -w '%{http_code}' -H "If-Modified-Since: $v" "$url"
+    return
+  fi
+  echo "no validator"
+}
+for p in / /download /assets/site.css /assets/og.png; do
+  compare "$p (revalidation)" "$(revalidates "$ref$p")" "$(revalidates "$cand$p")"
+done
+
 if [[ $ch == whatsappmcp.com.br ]]; then
   for p in / /download "/ajuda/atualizar?x=1"; do
     got=$(probe "https://www.$ch$p" | cut -d'|' -f1,2)

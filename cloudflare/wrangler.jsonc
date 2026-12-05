@@ -14,6 +14,8 @@
     "html_handling": "none",
     "not_found_handling": "none"
   },
+  // Its timestamp dates the pages (worker.js, revalidated).
+  "version_metadata": { "binding": "VERSION" },
   "routes": [
     { "pattern": "whatsappmcp.com.br/*", "zone_name": "whatsappmcp.com.br" },
     { "pattern": "www.whatsappmcp.com.br/*", "zone_name": "whatsappmcp.com.br" }

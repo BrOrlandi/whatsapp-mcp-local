@@ -47,6 +47,20 @@ function contentType(type) {
   return type;
 }
 
+// Cloudflare drops the ETag of every HTML response a Worker sends (strong or weak), so pages are
+// revalidated by date instead: a page changes only with a deploy, so its date is the deploy's.
+function revalidated(request, res, env) {
+  const deployed = new Date(env.VERSION.timestamp);
+  deployed.setMilliseconds(0);
+  res.headers.delete("etag");
+  res.headers.set("last-modified", deployed.toUTCString());
+  const since = Date.parse(request.headers.get("if-modified-since") || "");
+  if (!request.headers.has("if-none-match") && since >= deployed.getTime()) {
+    return new Response(null, { status: 304, headers: res.headers });
+  }
+  return res;
+}
+
 // Answers "Range: bytes=a-b" (the videos are asked for in parts); anything else gets the whole file.
 async function ranged(request, res) {
   const m = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range") || "");
@@ -114,6 +128,7 @@ export default {
       if (type) out.headers.set("content-type", contentType(type));
       out.headers.set("accept-ranges", "bytes");
       out.headers.set("strict-transport-security", HSTS);
+      if (type && type.startsWith("text/html")) return revalidated(request, out, env);
       return ranged(request, out);
     }
     return notFound(path);
