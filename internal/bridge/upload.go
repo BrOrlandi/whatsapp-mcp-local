@@ -115,9 +115,10 @@ func (u *uploader) upload(ctx context.Context, hint, path string, dry bool) (str
 		}
 	}
 	cached, ok := u.drafts[key]
-	if ok && !dry {
-		// The real send uses the draft's upload, which the server deletes
-		// once sent.
+	if ok {
+		// A draft's upload serves the one call after it, the send; used, it
+		// is forgotten, so one the server no longer has (it restarted) fails
+		// at most once.
 		delete(u.drafts, key)
 	}
 	u.mu.Unlock()
