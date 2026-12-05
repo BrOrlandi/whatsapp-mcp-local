@@ -57,4 +57,8 @@ const (
 	// ChangelogURL is the site's redirect to the release notes of every
 	// version.
 	ChangelogURL = SiteURL + "/changelog"
+	// DownloadURL is the site's download page, which always offers the
+	// latest version for every system: where a person goes to install a new
+	// version by hand.
+	DownloadURL = SiteURL + "/download"
 )

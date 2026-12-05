@@ -117,6 +117,19 @@ func TestDebIsUpdatedByHand(t *testing.T) {
 	}
 }
 
+func TestTheDownloadPageReplacesTheReleasePage(t *testing.T) {
+	srv := fakeGitHub(t, "v1.3.0", "whatever", nil, "")
+	defer srv.Close()
+	u := &Updater{Repo: "o/r", Version: "1.2.0", API: srv.URL, Dir: t.TempDir(), Target: Target{Kind: "deb"},
+		DownloadPage: "https://site.test/download"}
+	if found, err := u.Check(context.Background()); err != nil || !found {
+		t.Fatal(found, err)
+	}
+	if st := u.State(); st.Phase != Manual || st.Page != "https://site.test/download" {
+		t.Fatalf("a version installed by hand must be downloaded from the site, state %+v", st)
+	}
+}
+
 func TestNoReleaseIsUpToDate(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()

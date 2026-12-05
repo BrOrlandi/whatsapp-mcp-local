@@ -6,6 +6,14 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 
 ## [Não lançado]
 
+### Mudado
+
+- **"Baixar a versão nova" abre a página de download do site.** Onde o app não
+  se atualiza sozinho (no Linux instalado pelo `.deb`), o botão agora leva a
+  [whatsappmcp.com.br/download](https://whatsappmcp.com.br/download), que
+  sempre oferece a versão mais recente para o seu sistema, em vez da página da
+  versão no GitHub.
+
 ### Corrigido
 
 - **Conectar outro número não mistura mais as conversas.** Se você conectar
