@@ -45,6 +45,7 @@ log fica em `build/integration/`. Tudo verde é condição para publicar.
 | `WMCP_TO` | o número (com DDI) ou JID que recebe as mensagens de teste. O wacli não deixa a conta mandar para si mesma. Tudo o que a suíte manda é apagado para todos no fim. Sem ele, a parte que envia é pulada |
 | `WMCP_GROUP` | opcional: um grupo só de teste que a conta administra. A suíte muda a descrição e o nome dele e põe de volta, e pede o link de convite |
 | `WMCP_TOKEN` | a `WHATSAPP_MCP_TOKEN` do app, se ele tiver uma |
+| `REVOKED_SESSION` | opcional: uma pasta no Mac de testes com um `session.db` que o WhatsApp já revogou e o seu `SESSION_REVOKED` (veja "Pareamento depois de uma revogação"). Aceita `~/`. Sem ela, esse teste é pulado |
 
 **O que ela confere**, na ordem:
 
@@ -95,6 +96,28 @@ log fica em `build/integration/`. Tudo verde é condição para publicar.
 11. **Reinício:** o app é fechado e aberto de novo, volta a `ready`, manda o
     aviso `online` com `reason` `started` e `offline_since` de pouco antes, e
     fica um só `wacli sync` rodando.
+12. **Pareamento depois de uma revogação** (`TestPairAfterRevokedSession`, só
+    com `REVOKED_SESSION`): fecha o app, guarda a sessão viva, põe no lugar a
+    sessão revogada com o marcador e pede a conexão. O WhatsApp recusa a sessão
+    antiga e o app tem de chegar ao QR code, não a "a conexão terminou sem
+    completar" (#18). O pareamento é cancelado, a sessão viva volta (mesmo se o
+    teste falhar), o app conecta de novo e o número de mensagens não diminui.
+    Não precisa de celular.
+
+**Pareamento depois de uma revogação: a sessão revogada.** Faz-se uma vez, e
+serve para sempre, porque o WhatsApp nunca mais aceita aquela sessão:
+
+1. Com o Mac de testes pareado e o app fechado, copie
+   `~/Library/Application Support/WhatsApp MCP/wacli/session.db` para uma pasta
+   fora do repositório, com permissão só do usuário (`chmod 700` na pasta e
+   `600` nos arquivos).
+2. Abra o app e remova o computador em **Dispositivos conectados**, no celular
+   da conta de teste. O wacli grava `SESSION_REVOKED` na pasta do wacli;
+   copie-o para a mesma pasta.
+3. Pareie o Mac de testes de novo e aponte `REVOKED_SESSION` para a pasta.
+
+Essa cópia guarda chaves de uma sessão morta: não a coloque no repositório nem
+a mande a ninguém.
 
 **A conta de teste não pode estar em outro lugar.** Uma cópia da mesma sessão
 do wacli (outro computador, um container) faz os dois se derrubarem a cada

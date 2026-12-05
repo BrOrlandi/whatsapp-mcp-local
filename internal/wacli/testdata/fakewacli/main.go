@@ -6,7 +6,8 @@
 // Files in the store steer it: AUTHED marks the store as paired, HANG makes
 // auth keep going after the link like a large account's history does,
 // calls.log records which kind of command ran, and args.log every command
-// line, sync's included.
+// line, sync's included. SESSION_REVOKED with a device row in session.db, or
+// REJECT_ALWAYS, makes auth report a logout on connect, before any code.
 package main
 
 import (
@@ -157,6 +158,12 @@ func auth(args []string) {
 		}
 	}
 	event("auth_starting", nil)
+	// REJECT_ALWAYS stands for a store WhatsApp keeps rejecting even after
+	// the old device is gone, so a recovery that loops would show.
+	if exists("REJECT_ALWAYS") {
+		event("logged_out", map[string]any{"on_connect": true, "reason_code": 401})
+		return
+	}
 	// A revoked store can still contain the old device. Real wacli then
 	// tries that device, emits logged_out and exits cleanly before any QR.
 	if exists("SESSION_REVOKED") {

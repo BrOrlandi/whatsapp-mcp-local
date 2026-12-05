@@ -17,6 +17,9 @@
 #   WMCP_GROUP   optional group JID the test account administers, made for the
 #                tests: it gets renamed and its description changed and restored
 #   WMCP_TOKEN   the app's WHATSAPP_MCP_TOKEN, if it has one
+#   REVOKED_SESSION  optional folder on the test Mac with a session.db WhatsApp
+#                has already revoked, and its SESSION_REVOKED marker, for the
+#                test of pairing again after the phone removes the computer
 #
 # docs/testes-integracao.md explains what it covers and how to prepare the Mac.
 set -euo pipefail
@@ -88,6 +91,7 @@ set +e
 WMCP_URL="http://127.0.0.1:$LOCAL_PORT" WMCP_HOOK_LISTEN="127.0.0.1:$HOOK_LOCAL" \
   WMCP_HOOK_URL="http://127.0.0.1:$HOOK_REMOTE" WMCP_VERSION="${VERSION:-}" \
   TEST_MAC="$TEST_MAC" WMCP_TO="${WMCP_TO:-}" WMCP_GROUP="${WMCP_GROUP:-}" WMCP_TOKEN="${WMCP_TOKEN:-}" \
+  REVOKED_SESSION="${REVOKED_SESSION:-}" \
   go test -tags integration -count=1 -v -timeout 30m ./integration/ ${args[@]+"${args[@]}"} 2>&1 | tee "$log"
 code=${PIPESTATUS[0]}
 set -e

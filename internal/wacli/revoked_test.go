@@ -85,6 +85,36 @@ func TestPairingRecoversRevokedDevice(t *testing.T) {
 	}
 }
 
+// A second rejection, after the old device is gone, ends the pairing with an
+// error instead of clearing and retrying again.
+func TestPairingStopsWhenRejectedAgain(t *testing.T) {
+	cli, session := revokedStore(t)
+	if err := os.WriteFile(filepath.Join(cli.StoreDir, "REJECT_ALWAYS"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := NewSupervisor(cli, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	waitState(t, s, "not_paired")
+	if err := s.StartPairing(""); err != nil {
+		t.Fatal(err)
+	}
+	s.pairWG.Wait()
+	if p := s.Pairing(); p.State != "error" || p.QR != "" || p.Code != "" {
+		t.Fatalf("pairing after a second rejection: %+v", p)
+	}
+	log, err := os.ReadFile(filepath.Join(cli.StoreDir, "args.log"))
+	if err != nil || strings.Count(string(log), "auth --events") != 2 {
+		t.Fatalf("expected exactly one retry, got %s (%v)", log, err)
+	}
+	var devices int
+	if err := session.QueryRow("SELECT count(*) FROM whatsmeow_device").Scan(&devices); err != nil || devices != 0 {
+		t.Fatalf("revoked device left after the retry: %d, %v", devices, err)
+	}
+}
+
 func TestRecoveryKeepsUnconfirmedOrChangedDevice(t *testing.T) {
 	for _, scenario := range []string{"marker cleared", "registration changed", "multiple devices", "store locked", "cancelled"} {
 		t.Run(scenario, func(t *testing.T) {
