@@ -261,14 +261,24 @@ func TestUploadsReserveTheirRoom(t *testing.T) {
 	u.total = maxPendingBytes - maxMedia - 10
 	block := make(chan struct{})
 	started := make(chan struct{})
+	first := make(chan error, 1)
 	go func() {
-		_, _ = u.receive("apikey:b", "b.txt", io.MultiReader(strings.NewReader("x"), &waitReader{started: started, release: block}))
+		_, err := u.receive("apikey:b", "b.txt", io.MultiReader(strings.NewReader("x"), &waitReader{started: started, release: block}))
+		first <- err
 	}()
 	<-started
 	if _, err := u.receive("apikey:c", "c.txt", strings.NewReader("y")); !errors.Is(err, errUploadsFull) {
 		t.Errorf("a second upload passed while the first holds the room: %v", err)
 	}
+	// The first upload ends before the test does: it writes its file in
+	// the test's folder, which the test's cleanup then removes.
 	close(block)
+	if err := <-first; err != nil {
+		t.Errorf("the first upload: %v", err)
+	}
+	if u.reserved != 0 {
+		t.Errorf("%d bytes still reserved after both ended", u.reserved)
+	}
 }
 
 type waitReader struct {
