@@ -74,8 +74,9 @@ func key() string {
 	return runtime.GOOS + "/" + runtime.GOARCH
 }
 
-// hasNVIDIA reports whether an NVIDIA driver is installed, for the CUDA build
-// of whisper on Windows.
+// hasNVIDIA reports whether an NVIDIA driver is installed, for a CUDA build
+// of whisper on Windows; none is pinned since sidecars-2, whose CPU build
+// needs no runtime, so every Windows gets that one.
 var hasNVIDIA = func() bool { return platform.LookPath("nvidia-smi") != "" }
 
 // ForThisSystem is the archive for this computer, if one is published: on
@@ -100,10 +101,43 @@ func Dir(dataDir string) string { return filepath.Join(dataDir, "bin") }
 // installed is the record written after unpacking: which archive, and the
 // sha256 of each program in it.
 type installed struct {
-	URL   string            `json:"url"`
-	Accel string            `json:"accel"`
-	Files map[string]string `json:"files"`
-	At    time.Time         `json:"installed_at"`
+	URL string `json:"url"`
+	// SHA256 is the archive's, from the manifest it was installed from;
+	// installs before 1.10 have only the URL.
+	SHA256 string            `json:"sha256,omitempty"`
+	Accel  string            `json:"accel"`
+	Files  map[string]string `json:"files"`
+	At     time.Time         `json:"installed_at"`
+}
+
+func readRecord(dataDir string) (installed, error) {
+	var rec installed
+	raw, err := os.ReadFile(recordPath(dataDir))
+	if err != nil {
+		return rec, err
+	}
+	err = json.Unmarshal(raw, &rec)
+	return rec, err
+}
+
+// Outdated reports whether the programs installed here came from another
+// archive than the one this version of the app pins for this computer: a
+// new sidecars-N release replaced them (on Windows, sidecars-2 replaced the
+// build that needed the Visual C++ runtime). Nothing installed, or nothing
+// pinned, is not outdated.
+func Outdated(dataDir string) bool {
+	rec, err := readRecord(dataDir)
+	if err != nil || rec.URL == "" {
+		return false
+	}
+	pkg, ok := ForThisSystem()
+	if !ok {
+		return false
+	}
+	if rec.SHA256 != "" {
+		return !strings.EqualFold(rec.SHA256, pkg.SHA256)
+	}
+	return rec.URL != pkg.URL
 }
 
 func recordPath(dataDir string) string { return filepath.Join(Dir(dataDir), "manifest.json") }
@@ -120,12 +154,8 @@ var verified sync.Map // path → "size:mtime:sha256" already checked
 // Installed returns the unpacked programs when their sha256 still matches
 // what was recorded at install. A program that changed is not run.
 func Installed(dataDir string) (Tools, error) {
-	raw, err := os.ReadFile(recordPath(dataDir))
+	rec, err := readRecord(dataDir)
 	if err != nil {
-		return Tools{}, err
-	}
-	var rec installed
-	if err := json.Unmarshal(raw, &rec); err != nil {
 		return Tools{}, err
 	}
 	t := Tools{Accel: rec.Accel}
@@ -231,11 +261,12 @@ func Install(ctx context.Context, dataDir string, pkg Package, progress func(don
 		return err
 	}
 
+	previous, _ := readRecord(dataDir)
 	files, err := unpack(tmp.Name(), pkg.URL, dir)
 	if err != nil {
 		return err
 	}
-	rec := installed{URL: pkg.URL, Accel: pkg.Accel, Files: map[string]string{}, At: time.Now()}
+	rec := installed{URL: pkg.URL, SHA256: strings.ToLower(pkg.SHA256), Accel: pkg.Accel, Files: map[string]string{}, At: time.Now()}
 	for _, name := range files {
 		path := filepath.Join(dir, name)
 		if runtime.GOOS == "darwin" {
@@ -252,6 +283,13 @@ func Install(ctx context.Context, dataDir string, pkg Package, progress func(don
 	for _, name := range []string{"whisper-cli", "ffmpeg"} {
 		if rec.Files[platform.ExeName(name)] == "" {
 			return errors.New(i18n.Tf("o pacote de transcrição não tem %s", name))
+		}
+	}
+	// What the previous archive had and this one does not goes: the
+	// libraries of the Windows build sidecars-1 shipped, for one.
+	for name := range previous.Files {
+		if _, kept := rec.Files[name]; !kept && filepath.Base(name) == name {
+			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}
 	body, _ := json.MarshalIndent(rec, "", "  ")

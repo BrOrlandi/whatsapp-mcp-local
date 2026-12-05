@@ -153,6 +153,9 @@ func Start(cfg Config) (*Daemon, error) {
 
 	// Transcription models and programs are shared by every number.
 	asr := localasr.New(cfg.DataDir)
+	// An update of the app can pin new transcription programs (sidecars-N):
+	// the ones installed are replaced now, not when a voice note fails.
+	asr.UpgradeIfOutdated()
 	primary, err := d.startAccount(ctx, AccountSpec{StoreDir: cfg.StoreDir, DataDir: cfg.DataDir}, asr)
 	if err != nil {
 		cancel()

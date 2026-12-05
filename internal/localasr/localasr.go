@@ -225,9 +225,54 @@ func (e *Engine) InstallNow(ctx context.Context, out io.Writer) error {
 	}
 }
 
-func (e *Engine) installAll(ctx context.Context) error {
+// Outdated says the programs installed here are not the ones this version
+// of the app pins (sidecar.Outdated): installing again, or UpgradeIfOutdated,
+// replaces them.
+func (e *Engine) Outdated() bool { return sidecar.Outdated(e.data) }
+
+// UpgradeIfOutdated replaces, in the background, programs installed from an
+// archive this version no longer pins, so an update of the app brings a new
+// sidecars-N without the person installing again. Only the programs: a
+// missing model is still fetched when the person installs. It says whether
+// it started.
+func (e *Engine) UpgradeIfOutdated() bool {
+	if !e.Outdated() {
+		return false
+	}
+	e.mu.Lock()
+	if e.install.State == "running" {
+		e.mu.Unlock()
+		return false
+	}
+	e.install = Install{State: "running", At: time.Now()}
+	e.mu.Unlock()
+	log.Printf("transcription: the installed programs are not the ones this version pins; replacing them")
+	go func() {
+		err := e.installPrograms(context.Background())
+		if err != nil {
+			log.Printf("transcription: replacing the programs failed: %v", err)
+		}
+		e.setInstall(func(i *Install) {
+			if err != nil {
+				i.State, i.Error = "error", err.Error()
+			} else {
+				i.State, i.Step = "done", ""
+			}
+		})
+	}()
+	return true
+}
+
+// installPrograms downloads the pinned archive into bin/ when the programs
+// are missing, failed, do not start here, or came from another archive, and
+// then tests them (on Windows).
+func (e *Engine) installPrograms(ctx context.Context) error {
 	s := e.Status()
-	if s.Whisper == "" || s.FFmpeg == "" || s.Install.Error != "" {
+	// Programs of ours that do not start here are fetched again: a copy
+	// damaged on disk, or one from before the archive was fixed. Programs
+	// the computer already had (Homebrew) are not ours to replace.
+	ours := s.Whisper != "" && filepath.Dir(s.Whisper) == sidecar.Dir(e.data)
+	if s.Whisper == "" || s.FFmpeg == "" || s.Install.Error != "" || (ours && s.Unavailable != "") || e.Outdated() {
 		pkg, ok := sidecar.ForThisSystem()
 		if !ok {
 			return errors.New(i18n.Tf("ainda não há transcrição local publicada para %s/%s", runtime.GOOS, runtime.GOARCH))
@@ -248,7 +293,14 @@ func (e *Engine) installAll(ctx context.Context) error {
 	if s = e.Status(); s.Unavailable != "" {
 		return unavailableError(s.Unavailable)
 	}
-	if s.Model == "" {
+	return nil
+}
+
+func (e *Engine) installAll(ctx context.Context) error {
+	if err := e.installPrograms(ctx); err != nil {
+		return err
+	}
+	if s := e.Status(); s.Model == "" {
 		if err := e.download(ctx); err != nil {
 			return err
 		}

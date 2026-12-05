@@ -55,7 +55,7 @@ func transcriptionInstall(engine *localasr.Engine) error {
 	engine.Recheck()
 	if st := engine.Status(); !st.Supported {
 		return errors.New("local transcription is not available on this system")
-	} else if st.Ready {
+	} else if st.Ready && !engine.Outdated() {
 		fmt.Println("local transcription is already installed")
 		return nil
 	}
@@ -73,7 +73,7 @@ func transcriptionInstall(engine *localasr.Engine) error {
 }
 
 // unavailableHint is what to do when the engine cannot run here.
-const unavailableHint = "local transcription does not work on Windows yet; send voice notes to any OpenAI-compatible server (whatsapp-mcp transcription remote <address>) or to OpenAI (whatsapp-mcp transcription openai)"
+const unavailableHint = "the transcription engine does not start on this computer; run whatsapp-mcp transcription install again to fetch it anew, or send voice notes to any OpenAI-compatible server (whatsapp-mcp transcription remote <address>) or to OpenAI (whatsapp-mcp transcription openai)"
 
 func transcriptionStatus(engine *localasr.Engine) error {
 	engine.Recheck()
@@ -234,8 +234,8 @@ func transcriptionServe(cfg config, engine *localasr.Engine, args []string) erro
 	if err := fs.Parse(args); err != nil {
 		return fail(exitUsage, "%v", err)
 	}
-	if st := engine.Status(); st.Unavailable != "" {
-		return errors.New("local transcription is not available on this computer (" + st.Unavailable + "): it does not work on Windows yet, so this computer cannot serve it")
+	if st := engine.Status(); st.Unavailable != "" || (st.Ready && engine.Outdated()) {
+		return errors.New("the transcription engine installed here does not start or is from an older version: run whatsapp-mcp transcription install to fetch it again, then serve")
 	} else if !st.Ready {
 		return errors.New("transcription is not installed on this computer: run whatsapp-mcp transcription install first")
 	}
