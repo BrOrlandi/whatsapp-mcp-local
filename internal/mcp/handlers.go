@@ -646,6 +646,15 @@ func (s *Server) sent(ctx context.Context, out map[string]any, err error, msg we
 }
 
 func sendResult(out map[string]any, err error) map[string]any {
+	if err != nil && uncertainSend(err) {
+		// wacli had the message and did not say how it went: it may be on
+		// WhatsApp already. Nothing sends it again on its own.
+		return textResult(map[string]any{
+			"sent":  "uncertain",
+			"error": err.Error(),
+			"next":  "do not send it again right away: the message may have reached WhatsApp without the confirmation coming back. Check with get_chat_messages whether it is in the conversation, and send again only if it is not",
+		}, true)
+	}
 	if err != nil {
 		return toolError("%v", err)
 	}
@@ -658,6 +667,15 @@ func sendResult(out map[string]any, err error) map[string]any {
 	}
 	out["note"] = "accepted by WhatsApp; that is not yet confirmation of delivery"
 	return textResult(out, false)
+}
+
+// uncertainSend reports whether a send's error leaves open that it went out:
+// wacli was stopped by the time limit or the caller hanging up, or answered
+// something unreadable. An error wacli itself reported is a send that did
+// not happen.
+func uncertainSend(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+		strings.Contains(err.Error(), "could not read wacli's answer")
 }
 
 func (s *Server) sendText(ctx context.Context, a arguments) map[string]any {
@@ -696,6 +714,7 @@ func (s *Server) sendText(ctx context.Context, a arguments) map[string]any {
 const maxMedia = 100 << 20
 
 func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
+	sentOK := false
 	if strings.TrimSpace(a.To) == "" || strings.TrimSpace(a.URL) == "" {
 		return toolError("to and url are required")
 	}
@@ -714,10 +733,35 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	if fail != nil {
 		return fail
 	}
-	if fromRemote(ctx) {
+	// An uploaded file, by its reference: the caller's own, and still kept.
+	var up *upload
+	if isUploadRef(a.URL) {
+		var err error
+		if up, err = s.uploadSource(ctx, a.URL, !a.DryRun); err != nil {
+			return toolError("%v", err)
+		}
+		if !a.DryRun {
+			// Sent, an upload is deleted; a send that failed, or that may
+			// or may not have gone out, keeps it until its hour is up.
+			defer func() { s.uploads.release(up.id, sentOK) }()
+		}
+		if sticker && !isWebP(up.path) {
+			return toolError("a sticker must be a WebP image, and %s is not one", up.display)
+		}
+		if a.VoiceNote && !isOggOpus(up.path) {
+			return toolError("a voice note must be an OGG/Opus audio, and %s is not one", up.display)
+		}
+		if !fitsType(as, up.mime) {
+			return toolError("the uploaded file is %s, which WhatsApp does not show as %s: send it as a document, or upload the right file", up.mime, as)
+		}
+	} else if fromRemote(ctx) {
 		src := strings.TrimSpace(a.URL)
-		if filepath.IsAbs(strings.TrimPrefix(src, "file://")) {
-			return toolError("%v", errRemotePath)
+		if clientPath(src) {
+			// A path on the agent's computer: it uploads the file first.
+			return s.uploadInstead(ctx, src)
+		}
+		if !strings.Contains(src, "://") {
+			return toolError("url must be an https URL, an upload:… reference, or the full path of a file on your computer")
 		}
 		if !strings.HasPrefix(strings.ToLower(src), "https://") {
 			return toolError("%v", errRemoteHTTPS)
@@ -732,7 +776,11 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 		if reply != nil {
 			draft["reply_to"] = reply.quoted
 		}
-		if src := strings.TrimPrefix(strings.TrimSpace(a.URL), "file://"); filepath.IsAbs(src) {
+		if up != nil {
+			draft["file"] = up.display
+			draft["bytes"] = up.size
+			draft["mime_type"] = up.mime
+		} else if src := strings.TrimPrefix(strings.TrimSpace(a.URL), "file://"); filepath.IsAbs(src) {
 			if fromRemote(ctx) {
 				return toolError("%v", errRemotePath)
 			}
@@ -750,9 +798,14 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 		}
 		return s.dryRun(ctx, a.To, draft)
 	}
-	path, cleanup, err := s.fetchFile(ctx, a.URL, a.Filename)
-	if err != nil {
-		return toolError("%v", err)
+	path, cleanup := "", func() {}
+	if up != nil {
+		path = up.path
+	} else {
+		var err error
+		if path, cleanup, err = s.fetchFile(ctx, a.URL, a.Filename); err != nil {
+			return toolError("%v", err)
+		}
 	}
 	defer cleanup()
 	if sticker {
@@ -764,6 +817,7 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 			args = append(args, reply.args...)
 		}
 		out, err := s.delegated(ctx, args...)
+		sentOK = err == nil
 		return s.sent(ctx, out, err, webhook.Sent{ReplyTo: strings.TrimSpace(a.ReplyTo), Media: sentMedia(as, path, "", "")})
 	}
 	args := []string{"send", "file", "--to", a.To, "--file", path, "--as", as}
@@ -776,6 +830,10 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	if a.Caption != "" {
 		args = append(args, "--caption", a.Caption)
 	}
+	if a.Filename == "" && up != nil && as == "document" {
+		// The name as the agent gave it, not the server's safe copy of it.
+		a.Filename = up.display
+	}
 	if a.Filename != "" {
 		args = append(args, "--filename", a.Filename)
 	}
@@ -783,6 +841,7 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 		args = append(args, reply.args...)
 	}
 	out, err := s.delegated(ctx, args...)
+	sentOK = err == nil
 	return s.sent(ctx, out, err, webhook.Sent{ReplyTo: strings.TrimSpace(a.ReplyTo), Media: sentMedia(as, path, a.Filename, a.Caption)})
 }
 

@@ -144,7 +144,7 @@ func definitions() []any {
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"to":         stringSchema("Recipient JID or phone number with country code."),
 				"type":       map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "document", "sticker"}},
-				"url":        stringSchema("HTTP(S) URL of the file, or an absolute path to a file on this machine."),
+				"url":        stringSchema("HTTP(S) URL of the file, an absolute path to a file on this machine, or the upload:… reference a script got by uploading the file to this server's /mcp/files."),
 				"caption":    stringSchema("Optional caption, not for stickers."),
 				"filename":   stringSchema("Optional file name, for documents."),
 				"voice_note": boolSchema("Send the audio as a voice note, played like a recorded one, instead of as an audio file. Only for type audio, and the file must be OGG/Opus."),

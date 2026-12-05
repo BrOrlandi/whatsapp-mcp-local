@@ -8,6 +8,20 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 
 ### Adicionado
 
+- **Servidor: enviar um arquivo que está no seu computador.** Antes, uma
+  ferramenta de IA ligada ao servidor só conseguia mandar uma foto ou um
+  documento que já estivesse num endereço `https` na internet. Agora, quando
+  ela pede para enviar um arquivo do seu computador, o servidor responde com
+  um comando que manda o arquivo para ele (válido uma vez, por 15 minutos);
+  a ferramenta roda esse comando e envia o arquivo no WhatsApp. Funciona nas
+  ferramentas que rodam comandos, como o Claude Code, o Codex e o Cursor. No
+  Claude Desktop ligado ao servidor pela ponte (`whatsapp-mcp bridge --url`),
+  a ponte manda o arquivo sozinha, sem comando nenhum. O arquivo fica no
+  servidor só até ser enviado, ou por uma hora, e só a conexão que o mandou
+  consegue usá-lo; uma conexão *Só ler* não manda arquivos. Scripts com uma
+  chave também podem mandar o arquivo direto para `/mcp/files` (veja
+  [docs/servidor.md](docs/servidor.md#enviar-arquivos)). O limite é o do
+  WhatsApp, 100 MiB.
 - **Mandar um link sem o cartão de prévia.** Ao pedir para enviar uma
   mensagem com um link, você pode dizer que quer o link sem a prévia (o cartão
   com título e imagem): ele chega só como texto, para abrir. Sem pedir nada, a
@@ -43,6 +57,11 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   configurações, os webhooks e as conexões das suas ferramentas continuam.
   Conectar de novo o mesmo número (num celular novo, por exemplo) não apaga
   nada.
+- **Envio sem confirmação não é tratado como falha.** Quando uma mensagem
+  pode ter chegado ao WhatsApp mas a confirmação não voltou (demorou demais,
+  por exemplo), a ferramenta de IA fica sabendo que o envio é incerto e é
+  orientada a conferir a conversa antes de mandar de novo, em vez de reenviar
+  e duplicar a mensagem.
 
 ### Corrigido
 

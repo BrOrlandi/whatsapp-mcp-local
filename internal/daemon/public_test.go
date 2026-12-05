@@ -70,7 +70,7 @@ func concrete(pattern string) (method, path string) {
 	if !found {
 		method, path = "POST", pattern
 	}
-	path = strings.NewReplacer("{$}", "", "{tool}", "codex", "{jid}", "1@s.whatsapp.net", "{client}", "codex", "{id}", "1").Replace(path)
+	path = strings.NewReplacer("{$}", "", "{tool}", "codex", "{jid}", "1@s.whatsapp.net", "{client}", "codex", "{id}", "1", "{ticket}", "x").Replace(path)
 	if strings.HasSuffix(path, "/media/") {
 		path += "x"
 	}
