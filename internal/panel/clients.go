@@ -124,10 +124,12 @@ type setup struct {
 	// Key stands for that key in the snippets: the page fills in the key it
 	// makes in the flow, or the person replaces it.
 	Key string
-	// LoginCommand and CodexLoginCommand add the server without a key, for
-	// Claude Code or Codex signing in with the panel's password instead.
+	// LoginCommand, CodexLoginCommand and LoginAgentPrompt add the server
+	// without a key, for Claude Code, Codex or another tool signing in with
+	// the panel's password instead.
 	LoginCommand      string
 	CodexLoginCommand string
+	LoginAgentPrompt  string
 }
 
 // Connection is one row of "Suas conexões": one access to the WhatsApp. A
@@ -595,6 +597,7 @@ func (p *Panel) remoteSetup() setup {
 		AntigravityJSON:   string(antigravity),
 		AntigravityPath:   "~/.gemini/config/mcp_config.json",
 		AgentPrompt:       remoteAgentPrompt(addr, key),
+		LoginAgentPrompt:  remoteLoginAgentPrompt(addr),
 	}
 }
 

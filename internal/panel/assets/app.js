@@ -158,21 +158,25 @@
         var next = el("button", own ? "btn btn--ghost" : "btn", t("Próximo passo"));
         next.type = "button";
         next.setAttribute("data-step-next", "");
-        next.addEventListener("click", function () { show(next.hasAttribute("data-step-last") ? steps.length - 1 : i + 1, true); });
+        next.addEventListener("click", function () { show(i + 1, true); });
         if (step.querySelector("form[data-key-required]")) {
           next.disabled = true;
           var why = el("p", "muted flowstep__hold", t("Crie a chave para seguir."));
           why.setAttribute("data-key-hold", "");
           nav.appendChild(why);
-          // Signing in instead of the key skips the steps that use it.
-          var login = step.querySelector("details[data-login-alt]");
-          if (login) {
-            login.addEventListener("toggle", function () {
+          // Signing in instead needs no key: the next step is free, and it
+          // shows its keyless version (the style swaps them).
+          var pick = step.querySelector("[data-entry-pick]");
+          if (pick) {
+            var chosen = function () {
               if (step.hasAttribute("data-key-ready")) return;
-              next.disabled = !login.open;
-              next.toggleAttribute("data-step-last", login.open);
-              why.hidden = login.open;
-            });
+              var login = pick.querySelector("input[value=login]").checked;
+              next.disabled = !login;
+              next.classList.toggle("btn--ghost", !login);
+              why.hidden = login;
+            };
+            pick.addEventListener("change", chosen);
+            chosen();
           }
         }
         nav.appendChild(next);
@@ -242,9 +246,9 @@
     var step = form.closest(".flowstep");
     if (!step) return;
     step.setAttribute("data-key-ready", "");
-    step.querySelectorAll("[data-key-hold], details[data-login-alt]").forEach(function (node) { node.remove(); });
+    step.querySelectorAll("[data-key-hold]").forEach(function (node) { node.remove(); });
     var next = step.querySelector("[data-step-next]");
-    if (next) { next.disabled = false; next.removeAttribute("data-step-last"); next.classList.remove("btn--ghost"); next.focus(); }
+    if (next) { next.disabled = false; next.classList.remove("btn--ghost"); next.focus(); }
   }
 
   // ---- waiting for a client ----

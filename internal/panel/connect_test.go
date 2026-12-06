@@ -110,16 +110,27 @@ func TestConnectStepsOnThisComputer(t *testing.T) {
 // key anywhere. Every other tool makes its key in the first step, with the
 // fields of the "Criar uma chave" modal, and that step holds the next one
 // until the key exists; every snippet after it carries the key's place, for
-// the page to fill in.
+// the page to fill in. Claude Code, Codex and "Outra ferramenta" first choose
+// how they come in, the key checked; the next step has a keyless version too,
+// shown when the panel's password is chosen.
 func TestTheKeyIsMadeInTheFlowWhereTheToolDoesNotSignIn(t *testing.T) {
 	t.Setenv("HOME", "/data")
 	p := &Panel{PublicURL: "https://wa.example.com", Endpoint: func() string { return "http://127.0.0.1:47821/mcp" }}
 	ctx := caller.With(context.Background(), caller.Caller{Kind: caller.Panel, Origin: "https://wa.example.com"})
 	set := p.setup(ctx)
 	l := layout{Active: "conectar", Remote: true, ServerMode: true, PublicMCP: "https://wa.example.com/mcp"}
+	login := map[string][]string{
+		"claude-code": {"<code>claude mcp add --scope user --transport http whatsapp https://wa.example.com/mcp</code>", "/mcp, escolha whatsapp e Authenticate"},
+		"codex":       {"<code>codex mcp add whatsapp --url https://wa.example.com/mcp</code>", "codex mcp login whatsapp"},
+		"outra": {"<code>https://wa.example.com/mcp</code>", "- URL: https://wa.example.com/mcp",
+			"o login OAuth do próprio servidor, sem chave e sem cabeçalho", "volte e escolha Com uma chave"},
+	}
 	for _, g := range guides {
 		if g.SignsIn() != (g.Key == "claude-desktop") {
 			t.Errorf("%s signs in: %v", g.Key, g.SignsIn())
+		}
+		if g.MaySignIn() != (login[g.Key] != nil) {
+			t.Errorf("%s may sign in: %v", g.Key, g.MaySignIn())
 		}
 		page := renderTool(t, g, set, l)
 		steps := page[strings.Index(page, `<ol class="flowsteps">`):]
@@ -136,20 +147,47 @@ func TestTheKeyIsMadeInTheFlowWhereTheToolDoesNotSignIn(t *testing.T) {
 				t.Errorf("%s's first step lacks %q", g.Key, w)
 			}
 		}
-		alt := strings.Index(first, "<details class=\"resend\" data-login-alt>")
-		if g.MaySignIn() != (alt >= 0) {
-			t.Errorf("%s offers signing in instead of the key: %v", g.Key, alt >= 0)
+		rest := steps[len(first):]
+		second := rest[strings.Index(rest, `<li class="flowstep">`)+1:]
+		second = second[:strings.Index(second, `<li class="flowstep">`)]
+		if !strings.Contains(second, "SUA_CHAVE") || !strings.Contains(second, "data-key-filled") || strings.Contains(rest, "data-create-key") {
+			t.Errorf("%s: the next step does not take the key", g.Key)
 		}
-		if alt >= 0 {
-			login := map[string]string{"claude-code": "<code>claude mcp add --scope user --transport http whatsapp https://wa.example.com/mcp</code>",
-				"codex": "<code>codex mcp add whatsapp --url https://wa.example.com/mcp</code>"}[g.Key]
-			if !strings.Contains(first[alt:], login) || strings.Contains(first[alt:], "SUA_CHAVE") || alt < strings.Index(first, "data-create-key") {
-				t.Errorf("%s: the sign-in alternative is not a keyless one below the key", g.Key)
+		pick := strings.Contains(first, "data-entry-pick")
+		if pick != g.MaySignIn() || strings.Contains(page, "data-login-alt") {
+			t.Errorf("%s asks how it comes in: %v", g.Key, pick)
+		}
+		if !g.MaySignIn() {
+			if strings.Contains(steps, "data-entry=") {
+				t.Errorf("%s, key only, has a sign-in version", g.Key)
+			}
+			continue
+		}
+		// The choice comes first, the key checked; the key's form is the
+		// key's version of the step, and the sign-in has its own words.
+		password, key := strings.Index(first, `name="entry" value="login">`), strings.Index(first, `name="entry" value="key" checked>`)
+		keyPart, loginPart := strings.Index(first, `data-entry="key"`), strings.Index(first, `data-entry="login"`)
+		if password < 0 || key < password || keyPart < key || strings.Index(first, "data-create-key") < keyPart ||
+			loginPart < strings.Index(first, "data-key-made") || !strings.Contains(first, "Como a ferramenta vai entrar?") ||
+			!strings.Contains(first, "Precisa suportar login.") || !strings.Contains(first, "Funciona com qualquer ferramenta.") {
+			t.Errorf("%s: the first step is not the choice, then the key's form, then the sign-in:\n%s", g.Key, first)
+		}
+		// The next step: the key's version, then the keyless one, which
+		// never mentions a key.
+		at := strings.Index(second, `<div data-entry="login">`)
+		if at < 0 || strings.Index(second, `<div data-entry="key">`) < 0 || strings.Index(second, `<div data-entry="key">`) > at {
+			t.Fatalf("%s: the next step lacks its two versions:\n%s", g.Key, second)
+		}
+		keyless := second[at:]
+		for _, w := range login[g.Key] {
+			if !strings.Contains(keyless, w) {
+				t.Errorf("%s: the sign-in version lacks %q", g.Key, w)
 			}
 		}
-		rest := steps[len(first):]
-		if !strings.Contains(rest, "SUA_CHAVE") || !strings.Contains(rest, "data-key-filled") || strings.Contains(rest, "data-create-key") {
-			t.Errorf("%s: the next step does not take the key", g.Key)
+		for _, unwanted := range []string{"SUA_CHAVE", "Authorization", "Bearer", "data-key-"} {
+			if strings.Contains(keyless, unwanted) {
+				t.Errorf("%s: the sign-in version shows %q", g.Key, unwanted)
+			}
 		}
 	}
 }

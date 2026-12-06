@@ -1029,10 +1029,14 @@ var guides = []guide{
 func (g guide) SignsIn() bool { return g.Key == "claude-desktop" }
 
 // MaySignIn is a tool that comes in with a key by default but can sign in
-// instead, offered as "Prefiro entrar com a senha do painel" under the key:
-// Claude Code and Codex, which sign in with this app's login (dynamic
-// registration, a loopback return address). Grok Build is not known to.
-func (g guide) MaySignIn() bool { return g.Key == "claude-code" || g.Key == "codex" }
+// instead: the first step asks how it comes in ("Com uma chave", checked, or
+// "Com a senha do painel"), and the next one shows the command or the text
+// for that way. Claude Code and Codex sign in with this app's login (dynamic
+// registration, a loopback return address), and so does any other tool that
+// does the standard MCP sign-in, so "Outra ferramenta" offers it too, with the
+// key as the way back when no page opens. Grok Build and Antigravity are not
+// known to: key only.
+func (g guide) MaySignIn() bool { return g.Key == "claude-code" || g.Key == "codex" || g.Key == "outra" }
 
 // toolChoice is a guide with where its tool stands: live, configured or "".
 type toolChoice struct {

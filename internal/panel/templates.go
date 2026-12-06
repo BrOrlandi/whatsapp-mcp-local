@@ -225,9 +225,12 @@ configures it, with Completo marked: the choice goes with its key. */}}
 {{else if and (eq .Tool.Key "claude-code") .Setup.Remote}}
 {{template "keystep" .}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Claude Code"}}</h2>
-<p class="muted">{{t "No terminal do seu computador, rode este comando."}} {{template "keyhint" .}}</p>
+<div data-entry="key"><p class="muted">{{t "No terminal do seu computador, rode este comando."}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Comando"}}</span></div>
-<pre data-copy><code>{{.Setup.Command}}</code></pre></div></li>
+<pre data-copy><code>{{.Setup.Command}}</code></pre></div></div>
+<div data-entry="login"><p class="muted">{{t "No terminal do seu computador, rode este comando. Depois, numa sessão nova do Claude Code, digite /mcp, escolha whatsapp e Authenticate: abre uma página deste servidor que pede a senha do painel."}}</p>
+<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Comando"}}</span></div>
+<pre data-copy><code>{{.Setup.LoginCommand}}</code></pre></div></div></li>
 <li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
 <p class="muted">{{t "Abra uma sessão nova do Claude Code: uma sessão que já estava aberta não vê o WhatsApp."}}</p>
 {{template "waittool" .}}</li>
@@ -247,9 +250,12 @@ configures it, with Completo marked: the choice goes with its key. */}}
 {{else if and (eq .Tool.Key "codex") .Setup.Remote}}
 {{template "keystep" .}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Codex"}}</h2>
-<p class="muted">{{t "Acrescente este trecho ao arquivo de configuração do Codex, que vale para o app do ChatGPT, o app do Codex, o terminal e o editor de código."}} {{template "keyhint" .}}</p>
+<div data-entry="key"><p class="muted">{{t "Acrescente este trecho ao arquivo de configuração do Codex, que vale para o app do ChatGPT, o app do Codex, o terminal e o editor de código."}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.CodexPath}}</span></div>
-<pre data-copy><code>{{.Setup.CodexTOML}}</code></pre></div></li>
+<pre data-copy><code>{{.Setup.CodexTOML}}</code></pre></div></div>
+<div data-entry="login"><p class="muted">{{t "No terminal do seu computador, rode este comando. O navegador abre uma página deste servidor que pede a senha do painel; se ele não abrir sozinho, rode depois codex mcp login whatsapp."}}</p>
+<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Comando"}}</span></div>
+<pre data-copy><code>{{.Setup.CodexLoginCommand}}</code></pre></div></div></li>
 <li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
 <p class="muted">{{t "Abra uma conversa nova no Codex: pode ser no app do ChatGPT, no app do Codex, no terminal ou no editor. Se o app estiver aberto, feche e abra de novo."}}</p>
 {{template "waittool" .}}</li>
@@ -318,9 +324,17 @@ configures it, with Completo marked: the choice goes with its key. */}}
 {{else}}
 {{if .Setup.Remote}}{{template "keystep" .}}{{end}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Peça para a sua ferramenta se configurar"}}</h2>
-<p class="muted">{{if .Setup.Remote}}{{t "Serve para o Windsurf e qualquer outra que aceite MCP. Copie o texto abaixo e mande no chat dela."}} {{template "keyhint" .}}{{else}}{{t "Serve para o Windsurf e qualquer outra que aceite MCP. Copie o texto abaixo e mande no chat dela."}}{{end}}</p>
+{{if .Setup.Remote}}<div data-entry="key"><p class="muted">{{t "Serve para o Windsurf e qualquer outra que aceite MCP. Copie o texto abaixo e mande no chat dela."}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Copie e mande para a sua ferramenta"}}</span></div>
-<pre class="plain" data-copy><code>{{.Setup.AgentPrompt}}</code></pre></div></li>
+<pre class="plain" data-copy><code>{{.Setup.AgentPrompt}}</code></pre></div></div>
+<div data-entry="login"><p class="muted">{{t "Copie o texto abaixo e mande no chat dela. Quando ela se conectar, abre uma página deste servidor que pede a senha do painel. Se essa página não abrir, a ferramenta não faz login: volte e escolha Com uma chave."}}</p>
+<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Copie e mande para a sua ferramenta"}}</span></div>
+<pre class="plain" data-copy><code>{{.Setup.LoginAgentPrompt}}</code></pre></div>
+<p class="muted">{{t "Se ela pedir só o endereço do servidor, cole este:"}}</p>
+<div class="snippet"><pre class="plain" data-copy><code>{{.Setup.Endpoint}}</code></pre></div></div>
+{{else}}<p class="muted">{{t "Serve para o Windsurf e qualquer outra que aceite MCP. Copie o texto abaixo e mande no chat dela."}}</p>
+<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Copie e mande para a sua ferramenta"}}</span></div>
+<pre class="plain" data-copy><code>{{.Setup.AgentPrompt}}</code></pre></div>{{end}}</li>
 <li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
 <p class="muted">{{t "Quando ela terminar a configuração, feche e abra de novo, ou comece uma conversa nova."}}</p>
 {{template "waittool" .}}</li>
@@ -337,21 +351,26 @@ configures it, with Completo marked: the choice goes with its key. */}}
 </div>
 {{template "foot" .}}{{end}}
 
-{{/* On the server's public address, a tool on another computer enters with a
-key, made in Conexões, which opens beside these steps. */}}
-{{/* The server mode's key step, for a tool that does not sign in: the key
-is made right here, shown once and filled into the next steps, and the next
-step waits for it (app.js, data-key-required). */}}
-{{define "keystep"}}<li class="flowstep"><h2 class="flowstep__title">{{t "Crie uma chave para esta ferramenta"}}</h2>
-<p class="muted">{{t "Esta ferramenta entra neste servidor com uma chave. Crie a chave aqui: ela já vai preenchida no próximo passo."}} <span class="tip" tabindex="0" aria-describedby="tip-chave-passo"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-chave-passo">{{t "A ferramenta manda a chave em cada pedido, no cabeçalho Authorization: Bearer. Em Suas conexões, dá para cortar o acesso dela quando quiser."}}</span></span></p>
-{{template "keyform" .}}
-{{if .Tool.MaySignIn}}<details class="resend" data-login-alt><summary>{{t "Prefiro entrar com a senha do painel"}}</summary>
-{{if eq .Tool.Key "codex"}}<p class="muted">{{t "Sem chave: no terminal do seu computador, rode este comando. Se o navegador não abrir sozinho, rode depois codex mcp login whatsapp."}}</p>
-<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Comando"}}</span></div><pre data-copy><code>{{.Setup.CodexLoginCommand}}</code></pre></div>
-{{else}}<p class="muted">{{t "Sem chave: no terminal do seu computador, rode este comando. Depois, numa sessão nova do Claude Code, digite /mcp, escolha whatsapp e Authenticate."}}</p>
-<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Comando"}}</span></div><pre data-copy><code>{{.Setup.LoginCommand}}</code></pre></div>
-{{end}}<p class="muted">{{t "Abre uma página deste servidor no navegador: escolha o que a ferramenta pode fazer, digite a senha do painel e aprove. Depois, siga para o último passo."}}</p>
-</details>{{end}}</li>{{end}}
+{{/* The server mode's first step, for a tool that does not sign in by
+default: the key is made right here, shown once and filled into the next
+steps, and the next step waits for it (app.js, data-key-required). A tool that
+may sign in (guide.MaySignIn) first chooses how it comes in, the key checked:
+the choice shows the key's form or the sign-in's words here, and the next step
+carries both versions (data-entry), the one not chosen hidden by the style,
+with or without the script. Signing in, the next step is not held. */}}
+{{define "keystep"}}<li class="flowstep">{{if .Tool.MaySignIn}}<h2 class="flowstep__title" id="entrada">{{t "Como a ferramenta vai entrar?"}}</h2>
+<div class="stack choices" role="radiogroup" aria-labelledby="entrada" data-entry-pick>
+<label class="check"><input type="radio" name="entry" value="login"><span><strong>{{t "Com a senha do painel"}}</strong><span class="check__hint">{{t "A ferramenta abre uma página deste servidor. Precisa suportar login."}}</span></span></label>
+<label class="check"><input type="radio" name="entry" value="key" checked><span><strong>{{t "Com uma chave"}}</strong><span class="check__hint">{{t "Funciona com qualquer ferramenta."}}</span></span></label>
+</div>
+<div class="entry" data-entry="key">{{template "keyintro" .}}
+{{template "keyform" .}}</div>
+<div class="entry" data-entry="login"><p class="muted">{{t "Sem chave: o próximo passo traz só o endereço deste servidor. Quando a ferramenta se conectar, abre uma página deste servidor no navegador: escolha o que ela pode fazer, digite a senha do painel e aprove."}}</p></div>
+{{else}}<h2 class="flowstep__title">{{t "Crie uma chave para esta ferramenta"}}</h2>
+{{template "keyintro" .}}
+{{template "keyform" .}}{{end}}</li>{{end}}
+
+{{define "keyintro"}}<p class="muted">{{t "Esta ferramenta entra neste servidor com uma chave. Crie a chave aqui: ela já vai preenchida no próximo passo."}} <span class="tip" tabindex="0" aria-describedby="tip-chave-passo"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-chave-passo">{{t "A ferramenta manda a chave em cada pedido, no cabeçalho Authorization: Bearer. Em Suas conexões, dá para cortar o acesso dela quando quiser."}}</span></span></p>{{end}}
 
 {{/* Makes a key for this tool without leaving the flow, with the fields
 and the handler of the "Criar uma chave" modal. Without the script the form

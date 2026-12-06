@@ -234,9 +234,14 @@ dois jeitos de uma ferramenta entrar:
   alguns agentes) e o padrão do *Conectar ferramenta de IA* para o Claude
   Code, o Codex, o Grok Build e as outras: o primeiro passo cria a chave ali
   mesmo (nome e *Completo* ou *Só leitura*, como em *Criar uma chave*), e o
-  passo seguinte já traz o comando ou o trecho com ela. No Claude Code e no
-  Codex, *Prefiro entrar com a senha do painel* mostra o comando sem chave,
-  para entrar pelo login.
+  passo seguinte já traz o comando ou o trecho com ela. No Claude Code, no
+  Codex e em *Outra ferramenta*, o primeiro passo pergunta antes *Como a
+  ferramenta vai entrar?*: *Com uma chave* (o padrão) ou *Com a senha do
+  painel*. Pela senha, não há chave: o passo seguinte traz o comando ou o
+  texto só com o endereço, e a ferramenta entra pelo login. Qualquer
+  ferramenta que faça o login padrão do MCP serve; se a página da senha não
+  abrir, volte e escolha a chave. O Grok Build e o Antigravity ficam só com a
+  chave.
 
 Na página de autorização, o que aparece em destaque é o endereço para onde
 você volta depois de aprovar, como `claude.ai`. O nome que o aplicativo dá a

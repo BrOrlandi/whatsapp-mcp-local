@@ -187,6 +187,21 @@ Dados da conexão:
 Quando terminar, liste as ferramentas do servidor "%s" e me diga quantas são e qual é o número de telefone conectado.`, ServerName, endpoint, key, key, ServerName)
 }
 
+// remoteLoginAgentPrompt is remoteAgentPrompt for a tool that signs in with
+// the panel's password instead of a key: the server's own login (OAuth, with
+// dynamic registration), so the address is all it needs.
+func remoteLoginAgentPrompt(endpoint string) string {
+	return i18n.Tf(`Quero conectar um servidor MCP (Model Context Protocol) em você, para que você possa ler e usar o meu WhatsApp. Configure isso para mim. Se você não puder se configurar sozinho, me explique o passo a passo, bem devagar, para eu fazer na mão.
+
+Dados da conexão:
+- Nome do servidor: %s
+- Transporte: HTTP (streamable HTTP)
+- URL: %s
+- Autenticação: o login OAuth do próprio servidor, sem chave e sem cabeçalho. Ao conectar, abre no navegador uma página do servidor que pede a senha do painel; eu digito a senha e aprovo. Se você não fizer esse login, me avise.
+
+Quando terminar, liste as ferramentas do servidor "%s" e me diga quantas são e qual é o número de telefone conectado.`, ServerName, endpoint, ServerName)
+}
+
 // desktopPrompt is for when the Desktop button did not get the WhatsApp to
 // connect: Claude itself checks the app, tests the program Claude Desktop
 // starts, edits the configuration and says what is left. Where Claude cannot
