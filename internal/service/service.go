@@ -109,13 +109,40 @@ func installLaunchd(spec Spec) (string, error) {
 	}
 	domain := "gui/" + strconv.Itoa(os.Getuid())
 	_ = exec.Command("launchctl", "bootout", domain, path).Run()
-	if err := os.WriteFile(path, []byte(plist), 0o644); err != nil {
+	if err := writeServiceFile(path, []byte(plist), hasSecret(spec.Env)); err != nil {
 		return "", err
 	}
 	if out, err := exec.Command("launchctl", "bootstrap", domain, path).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("launchctl bootstrap: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return path, nil
+}
+
+// hasSecret reports whether the environment carries a secret (the token, a
+// password): then the service file is readable by its owner only.
+func hasSecret(env map[string]string) bool {
+	for k := range env {
+		for _, w := range []string{"TOKEN", "PASSWORD", "SECRET", "KEY"} {
+			if strings.Contains(strings.ToUpper(k), w) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// writeServiceFile writes a service file as before (0644 when new), or 0600
+// when it carries a secret, a mode set on a file that already exists too,
+// since writing keeps the old one. Without a secret, the mode of an existing
+// file is left as the person set it.
+func writeServiceFile(path string, content []byte, secret bool) error {
+	if !secret {
+		return os.WriteFile(path, content, 0o644)
+	}
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o600)
 }
 
 func systemdPath() string {
@@ -147,10 +174,12 @@ WantedBy=default.target
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, []byte(unit), 0o644); err != nil {
+	if err := writeServiceFile(path, []byte(unit), hasSecret(spec.Env)); err != nil {
 		return "", err
 	}
-	for _, args := range [][]string{{"daemon-reload"}, {"enable", "--now", "whatsapp-mcp.service"}} {
+	// restart, not enable --now: a unit already running would keep the old
+	// settings (a new port, a new token), as launchd's reload does not.
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", "whatsapp-mcp.service"}, {"restart", "whatsapp-mcp.service"}} {
 		if out, err := exec.Command("systemctl", append([]string{"--user"}, args...)...).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("systemctl --user %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 		}
@@ -190,4 +219,62 @@ func Start() error {
 		return exec.Command("systemctl", "--user", "start", "whatsapp-mcp.service").Run()
 	}
 	return fmt.Errorf("no service support on %s", runtime.GOOS)
+}
+
+// Installed reports whether the service is installed for this user.
+func Installed() bool {
+	path := ""
+	switch runtime.GOOS {
+	case "darwin":
+		path = launchdPath()
+	case "linux":
+		path = systemdPath()
+	default:
+		return false
+	}
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// Restart stops the daemon and starts it again, for a new version or a
+// changed setting to take effect.
+func Restart() error {
+	switch runtime.GOOS {
+	case "darwin":
+		target := "gui/" + strconv.Itoa(os.Getuid()) + "/" + label
+		if out, err := exec.Command("launchctl", "kickstart", "-k", target).CombinedOutput(); err != nil {
+			return fmt.Errorf("launchctl kickstart: %v: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	case "linux":
+		if out, err := exec.Command("systemctl", "--user", "restart", "whatsapp-mcp.service").CombinedOutput(); err != nil {
+			return fmt.Errorf("systemctl --user restart: %v: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+	return fmt.Errorf("no service support on %s", runtime.GOOS)
+}
+
+// Lingering reports whether systemd keeps this user's services running
+// with nobody logged in. Without it, a service on a server stops when the
+// last SSH session ends. Elsewhere it is always true.
+func Lingering() bool {
+	if runtime.GOOS != "linux" {
+		return true
+	}
+	out, err := exec.Command("loginctl", "show-user", strconv.Itoa(os.Getuid()), "--property=Linger").Output()
+	if err != nil {
+		// No logind (a container, a minimal system): nothing to change.
+		return true
+	}
+	return strings.TrimSpace(string(out)) != "Linger=no"
+}
+
+// Linger asks systemd to keep this user's services running with nobody
+// logged in. Most systems allow it for one's own user without sudo.
+func Linger() error {
+	if out, err := exec.Command("loginctl", "enable-linger").CombinedOutput(); err != nil {
+		return fmt.Errorf("loginctl enable-linger: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }

@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"mime"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/caller"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/mcp"
 )
 
@@ -22,6 +24,10 @@ import (
 // program sends neither. When the daemon has a token, a program presents it,
 // as on /mcp.
 func (p *Panel) fromAgent(r *http.Request) bool {
+	// A program on this computer: never someone on the public listener.
+	if caller.From(r.Context()).Kind != caller.Local {
+		return false
+	}
 	if r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("Origin") != "" {
 		return false
 	}
@@ -60,6 +66,7 @@ type agentWhatsApp struct {
 	Connected     bool       `json:"connected"`
 	Phone         string     `json:"phone,omitempty"`
 	Name          string     `json:"name,omitempty"`
+	Label         string     `json:"label,omitempty"`
 	LastMessageAt *time.Time `json:"last_message_at,omitempty"`
 }
 
@@ -68,6 +75,11 @@ type agentPairing struct {
 	State string `json:"state"`
 	// QRPNG is the QR code to read with the phone, while State is qr.
 	QRPNG string `json:"qr_png,omitempty"`
+	// QR is the text that QR code encodes, for a terminal or another
+	// program to draw it; QRVersion counts the codes, which WhatsApp
+	// replaces every 20 seconds or so.
+	QR        string `json:"qr,omitempty"`
+	QRVersion int    `json:"qr_version,omitempty"`
 	// Code is what to type on the phone, while State is code.
 	Code  string `json:"code,omitempty"`
 	Error string `json:"error,omitempty"`
@@ -84,11 +96,11 @@ func (p *Panel) apiStatus(r *http.Request) (any, error) {
 	s := p.snapshot(r.Context())
 	st := agentStatus{
 		App: "WhatsApp MCP Local", Version: strings.TrimPrefix(mcp.Version, "v"),
-		Desktop: p.Host != nil, MCPURL: p.endpoint(),
+		Desktop: p.Host != nil, MCPURL: p.endpointFor(r.Context()),
 		WhatsApp: agentWhatsApp{
 			State: s.Sync.State, Paired: s.Account.Authenticated,
 			Connected: s.Sync.State == "connected" && s.Sync.Delegate,
-			Phone:     s.Phone, Name: s.Name,
+			Phone:     s.Phone, Name: s.Name, Label: s.Label,
 		},
 		Pairing: agentPairing{State: s.Pairing.State, Code: s.Pairing.Code, Error: s.Pairing.Error},
 		Health:  agentHealth{Status: s.Health.Status, Summary: s.Health.Summary, Checks: s.Health.Checks},
@@ -98,9 +110,14 @@ func (p *Panel) apiStatus(r *http.Request) (any, error) {
 		st.WhatsApp.LastMessageAt = t
 	}
 	if s.Pairing.State == "qr" {
-		st.Pairing.QRPNG = strings.TrimSuffix(p.endpoint(), "/mcp") + "/api/pair/qr.png"
+		st.Pairing.QRPNG = p.qrURL(r.Context())
+		st.Pairing.QR, st.Pairing.QRVersion = s.Pairing.QR, s.Pairing.QRVersion
 	}
 	return st, nil
+}
+
+func (p *Panel) qrURL(ctx context.Context) string {
+	return strings.TrimSuffix(p.endpointFor(ctx), "/mcp") + "/api/pair/qr.png"
 }
 
 // nextStep is what an agent does next:

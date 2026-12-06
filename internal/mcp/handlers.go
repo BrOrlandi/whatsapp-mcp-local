@@ -1,13 +1,16 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/index"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/state"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/webhook"
 )
 
 // arguments is the shared decoding of every tool input.
@@ -31,6 +35,7 @@ type arguments struct {
 	URL        string   `json:"url"`
 	Caption    string   `json:"caption"`
 	Filename   string   `json:"filename"`
+	VoiceNote  bool     `json:"voice_note"`
 	Since      string   `json:"since"`
 	Until      string   `json:"until"`
 	Order      string   `json:"order"`
@@ -65,6 +70,9 @@ type arguments struct {
 	Typing   *bool    `json:"typing"`
 	Audio    bool     `json:"audio"`
 	Receipts *bool    `json:"receipts"`
+	// LinkPreview false sends a text's first link without its preview card;
+	// absent, the preview goes as it always did.
+	LinkPreview *bool `json:"link_preview"`
 
 	Fields          []string `json:"fields"`
 	MaxContentChars int      `json:"max_content_chars"`
@@ -186,6 +194,50 @@ func parseTime(value, name string) (string, error) {
 		return value, nil
 	}
 	return "", fmt.Errorf("%s must be an RFC 3339 time such as 2026-09-01T00:00:00Z", name)
+}
+
+// periodBound reads a since or until value parseTime accepted. A bare date
+// as an upper bound covers the whole day. It only sizes a request, so erring
+// wide is harmless.
+func periodBound(value string, upper bool) time.Time {
+	if t, err := time.Parse(time.RFC3339, value); err == nil {
+		return t
+	}
+	if t, err := time.Parse("2006-01-02", value); err == nil {
+		if upper {
+			return t.Add(24 * time.Hour)
+		}
+		return t
+	}
+	return time.Time{}
+}
+
+// dropPlaceholders leaves out the content-free system rows wacli stores for
+// the protocol messages the account's own devices exchange (key shares,
+// settings), which it shows as "(message)". They land in the chat with
+// oneself, where they would bury what the person actually wrote. Keep is a
+// message the caller asked for by id and must not lose.
+func (s *Server) dropPlaceholders(ctx context.Context, ws []wacliMessage, keep string) []wacliMessage {
+	keys := make([]index.MessageKey, 0, len(ws))
+	for _, w := range ws {
+		if w.MsgID != keep && w.Text == "" && w.MediaType == "" && w.MediaCaption == "" && !w.Revoked {
+			keys = append(keys, index.MessageKey{ChatJID: w.ChatJID, ID: w.MsgID})
+		}
+	}
+	if len(keys) == 0 {
+		return ws
+	}
+	drop, err := s.index.WhichPlaceholders(ctx, keys)
+	if err != nil || len(drop) == 0 {
+		return ws
+	}
+	out := ws[:0:0]
+	for _, w := range ws {
+		if !drop[index.MessageKey{ChatJID: w.ChatJID, ID: w.MsgID}] {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 // ---- reading ----
@@ -341,7 +393,11 @@ func (s *Server) chatMessages(ctx context.Context, a arguments) map[string]any {
 	}
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	args := []string{"--read-only", "messages", "list", "--chat", a.ChatJID, "--limit", strconv.Itoa(limit(a.Limit, 100))}
+	// System rows are dropped below; ask for as many more as the period holds,
+	// so the page still comes back full.
+	n := limit(a.Limit, 100)
+	extra, _ := s.index.Placeholders(ctx, a.ChatJID, periodBound(since, false), periodBound(until, true))
+	args := []string{"--read-only", "messages", "list", "--chat", a.ChatJID, "--limit", strconv.Itoa(n + extra)}
 	if since != "" {
 		args = append(args, "--after", since)
 	}
@@ -357,8 +413,10 @@ func (s *Server) chatMessages(ctx context.Context, a arguments) map[string]any {
 	if err := s.cli.Decode(ctx, &out, args...); err != nil {
 		return toolError("%v", err)
 	}
-	msgs := make([]message, 0, len(out.Messages))
-	for _, m := range out.Messages {
+	kept := s.dropPlaceholders(ctx, out.Messages, "")
+	kept = kept[:min(len(kept), n)]
+	msgs := make([]message, 0, len(kept))
+	for _, m := range kept {
 		msg := convert(m)
 		s.name(ctx, &msg)
 		msgs = append(msgs, msg)
@@ -424,7 +482,7 @@ func (s *Server) searchMessages(ctx context.Context, a arguments) map[string]any
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	n := limit(a.Limit, 50)
-	args := []string{"--read-only", "messages", "search", q, "--limit", strconv.Itoa(n)}
+	args := []string{"--read-only", "messages", "search", "--limit", strconv.Itoa(n)}
 	if a.ChatJID != "" {
 		args = append(args, "--chat", a.ChatJID)
 	}
@@ -434,6 +492,9 @@ func (s *Server) searchMessages(ctx context.Context, a arguments) map[string]any
 	if until != "" {
 		args = append(args, "--before", until)
 	}
+	// The query is the only positional argument, after "--": a query such
+	// as --store=… is searched for, never read as a flag.
+	args = append(args, "--", q)
 	var out struct {
 		Messages []wacliMessage `json:"messages"`
 		FTS      bool           `json:"fts"`
@@ -443,7 +504,7 @@ func (s *Server) searchMessages(ctx context.Context, a arguments) map[string]any
 	}
 	msgs := make([]message, 0, len(out.Messages))
 	seen := map[string]bool{}
-	for _, m := range out.Messages {
+	for _, m := range s.dropPlaceholders(ctx, out.Messages, "") {
 		msg := convert(m)
 		s.name(ctx, &msg)
 		msgs = append(msgs, msg)
@@ -496,6 +557,9 @@ func (s *Server) getGroup(ctx context.Context, a arguments) map[string]any {
 		return toolError("group_jid must be a group JID ending in @g.us")
 	}
 	if a.Live {
+		if fail := s.liveAllowed(ctx, 1); fail != nil {
+			return fail
+		}
 		ctx, cancel := context.WithTimeout(ctx, liveTimeout)
 		err := s.supervisor.Exclusive(ctx, "group info", func(ctx context.Context) error {
 			_, err := s.cli.Run(ctx, "groups", "info", "--jid", jid)
@@ -551,7 +615,58 @@ func (s *Server) exclusive(ctx context.Context, reason string, v any, args ...st
 	})
 }
 
+// SetOnSent sets who hears the messages the tools send (the webhooks).
+func (s *Server) SetOnSent(f func(context.Context, webhook.Sent)) {
+	s.sentMu.Lock()
+	s.onSent = f
+	s.sentMu.Unlock()
+}
+
+// sent answers a send and reports it to the webhooks. wacli answers with the
+// recipient as WhatsApp addresses it, often a LID; chat_jid is the
+// conversation as the reading tools know it, to pass on to them.
+func (s *Server) sent(ctx context.Context, out map[string]any, err error, msg webhook.Sent) map[string]any {
+	if err == nil && out != nil {
+		id, _ := out["id"].(string)
+		to, _ := out["to"].(string)
+		if msg.Chat == "" {
+			msg.Chat = to
+		}
+		if msg.Chat != "" {
+			out["chat_jid"] = s.index.Names.Canonical(ctx, msg.Chat)
+		}
+		s.sentMu.RLock()
+		f := s.onSent
+		s.sentMu.RUnlock()
+		if f != nil && id != "" {
+			msg.ID = id
+			f(context.WithoutCancel(ctx), msg)
+		}
+	}
+	return sendResult(out, err)
+}
+
+const (
+	uncertainSendNext = "do not send it again right away: the message may have reached WhatsApp without the confirmation coming back. Check with get_chat_messages whether it is in the conversation, and send again only if it is not"
+	uncertainEditNext = "do not edit it again right away: the edit may have reached WhatsApp without the confirmation coming back. Read the message with get_message_context and compare its text with the edit, and edit again only if it still has the old text"
+)
+
 func sendResult(out map[string]any, err error) map[string]any {
+	return sendResultNext(out, err, uncertainSendNext)
+}
+
+// sendResultNext is sendResult with what to do when it is not known whether
+// the change went out.
+func sendResultNext(out map[string]any, err error, uncertainNext string) map[string]any {
+	if err != nil && uncertainSend(err) {
+		// wacli had the message and did not say how it went: it may be on
+		// WhatsApp already. Nothing sends it again on its own.
+		return textResult(map[string]any{
+			"sent":  "uncertain",
+			"error": err.Error(),
+			"next":  uncertainNext,
+		}, true)
+	}
 	if err != nil {
 		return toolError("%v", err)
 	}
@@ -564,6 +679,15 @@ func sendResult(out map[string]any, err error) map[string]any {
 	}
 	out["note"] = "accepted by WhatsApp; that is not yet confirmation of delivery"
 	return textResult(out, false)
+}
+
+// uncertainSend reports whether a send's error leaves open that it went out:
+// wacli was stopped by the time limit or the caller hanging up, or answered
+// something unreadable. An error wacli itself reported is a send that did
+// not happen.
+func uncertainSend(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+		strings.Contains(err.Error(), "could not read wacli's answer")
 }
 
 func (s *Server) sendText(ctx context.Context, a arguments) map[string]any {
@@ -588,15 +712,21 @@ func (s *Server) sendText(ctx context.Context, a arguments) map[string]any {
 		args = append(args, mentions...)
 		draft["mentions"] = a.Mentions
 	}
+	if a.LinkPreview != nil && !*a.LinkPreview {
+		args = append(args, "--no-preview")
+		draft["link_preview"] = false
+	}
 	if a.DryRun {
 		return s.dryRun(ctx, a.To, draft)
 	}
-	return sendResult(s.delegated(ctx, args...))
+	out, err := s.delegated(ctx, args...)
+	return s.sent(ctx, out, err, webhook.Sent{Text: a.Text, ReplyTo: strings.TrimSpace(a.ReplyTo)})
 }
 
 const maxMedia = 100 << 20
 
 func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
+	sentOK := false
 	if strings.TrimSpace(a.To) == "" || strings.TrimSpace(a.URL) == "" {
 		return toolError("to and url are required")
 	}
@@ -608,17 +738,64 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	if sticker && (a.Caption != "" || a.Filename != "") {
 		return toolError("a sticker carries no caption or file name")
 	}
+	if a.VoiceNote && as != "audio" {
+		return toolError("voice_note is only for type audio")
+	}
 	reply, fail := s.replyArgs(ctx, a.ReplyTo, a.To)
 	if fail != nil {
 		return fail
 	}
+	// An uploaded file, by its reference: the caller's own, and still kept.
+	var up *upload
+	if isUploadRef(a.URL) {
+		var err error
+		if up, err = s.uploadSource(ctx, a.URL, !a.DryRun); err != nil {
+			return toolError("%v", err)
+		}
+		if !a.DryRun {
+			// Sent, an upload is deleted; a send that failed, or that may
+			// or may not have gone out, keeps it until its hour is up.
+			defer func() { s.uploads.release(up.id, sentOK) }()
+		}
+		if sticker && !isWebP(up.path) {
+			return toolError("a sticker must be a WebP image, and %s is not one", up.display)
+		}
+		if a.VoiceNote && !isOggOpus(up.path) {
+			return toolError("a voice note must be an OGG/Opus audio, and %s is not one", up.display)
+		}
+		if !fitsType(as, up.mime) {
+			return toolError("the uploaded file is %s, which WhatsApp does not show as %s: send it as a document, or upload the right file", up.mime, as)
+		}
+	} else if fromRemote(ctx) {
+		src := strings.TrimSpace(a.URL)
+		if clientPath(src) {
+			// A path on the agent's computer: it uploads the file first.
+			return s.uploadInstead(ctx, src)
+		}
+		if !strings.Contains(src, "://") {
+			return toolError("url must be an https URL, an upload:… reference, or the full path of a file on your computer")
+		}
+		if !strings.HasPrefix(strings.ToLower(src), "https://") {
+			return toolError("%v", errRemoteHTTPS)
+		}
+	}
 	if a.DryRun {
 		// A dry run checks the source without downloading it.
 		draft := map[string]any{"type": as, "file": a.URL, "caption": a.Caption, "filename": a.Filename}
+		if a.VoiceNote {
+			draft["voice_note"] = true
+		}
 		if reply != nil {
 			draft["reply_to"] = reply.quoted
 		}
-		if src := strings.TrimPrefix(strings.TrimSpace(a.URL), "file://"); filepath.IsAbs(src) {
+		if up != nil {
+			draft["file"] = up.display
+			draft["bytes"] = up.size
+			draft["mime_type"] = up.mime
+		} else if src := strings.TrimPrefix(strings.TrimSpace(a.URL), "file://"); filepath.IsAbs(src) {
+			if fromRemote(ctx) {
+				return toolError("%v", errRemotePath)
+			}
 			info, err := os.Stat(src)
 			if err != nil || info.IsDir() || info.Size() > maxMedia {
 				return toolError("%s is not a readable file of at most 100 MiB", src)
@@ -626,13 +803,29 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 			if sticker && !isWebP(src) {
 				return toolError("a sticker must be a WebP image, and %s is not one", src)
 			}
+			if a.VoiceNote && !isOggOpus(src) {
+				return toolError("a voice note must be an OGG/Opus audio, and %s is not one", src)
+			}
 			draft["bytes"] = info.Size()
+		} else if sticker || a.VoiceNote {
+			// A URL is not downloaded here, so its format is checked only
+			// when sending: say so rather than let the draft look approved.
+			want := "an OGG/Opus audio, as a voice note needs"
+			if sticker {
+				want = "a WebP image, as a sticker needs"
+			}
+			draft["format_check"] = "not checked yet: the file at the URL is downloaded only when sending, and it is refused then unless it is " + want
 		}
 		return s.dryRun(ctx, a.To, draft)
 	}
-	path, cleanup, err := s.fetchFile(ctx, a.URL, a.Filename)
-	if err != nil {
-		return toolError("%v", err)
+	path, cleanup := "", func() {}
+	if up != nil {
+		path = up.path
+	} else {
+		var err error
+		if path, cleanup, err = s.fetchFile(ctx, a.URL, a.Filename); err != nil {
+			return toolError("%v", err)
+		}
 	}
 	defer cleanup()
 	if sticker {
@@ -643,11 +836,23 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 		if reply != nil {
 			args = append(args, reply.args...)
 		}
-		return sendResult(s.delegated(ctx, args...))
+		out, err := s.delegated(ctx, args...)
+		sentOK = err == nil
+		return s.sent(ctx, out, err, webhook.Sent{ReplyTo: strings.TrimSpace(a.ReplyTo), Media: sentMedia(as, path, "", "")})
 	}
 	args := []string{"send", "file", "--to", a.To, "--file", path, "--as", as}
+	if a.VoiceNote {
+		if !isOggOpus(path) {
+			return toolError("a voice note must be an OGG/Opus audio, and %s is not one", a.URL)
+		}
+		args = append(args, "--ptt")
+	}
 	if a.Caption != "" {
 		args = append(args, "--caption", a.Caption)
+	}
+	if a.Filename == "" && up != nil && as == "document" {
+		// The name as the agent gave it, not the server's safe copy of it.
+		a.Filename = up.display
 	}
 	if a.Filename != "" {
 		args = append(args, "--filename", a.Filename)
@@ -655,7 +860,22 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	if reply != nil {
 		args = append(args, reply.args...)
 	}
-	return sendResult(s.delegated(ctx, args...))
+	out, err := s.delegated(ctx, args...)
+	sentOK = err == nil
+	return s.sent(ctx, out, err, webhook.Sent{ReplyTo: strings.TrimSpace(a.ReplyTo), Media: sentMedia(as, path, a.Filename, a.Caption)})
+}
+
+// sentMedia describes a file the tools sent, for the webhooks.
+func sentMedia(kind, path, filename, caption string) *webhook.Media {
+	m := &webhook.Media{Type: kind, Filename: filename, Caption: caption}
+	if m.Filename == "" && kind == "document" {
+		m.Filename = filepath.Base(path)
+	}
+	if info, err := os.Stat(path); err == nil {
+		m.Bytes = uint64(info.Size())
+	}
+	m.MimeType = mime.TypeByExtension(strings.ToLower(filepath.Ext(path)))
+	return m
 }
 
 // isWebP reports whether a file starts like a WebP image, the only format
@@ -673,6 +893,22 @@ func isWebP(path string) bool {
 	return string(head[:4]) == "RIFF" && string(head[8:]) == "WEBP"
 }
 
+// isOggOpus reports whether a file is Opus audio in an Ogg container, which a
+// voice note needs. wacli labels any Ogg as Opus, so an Ogg with FLAC or Vorbis
+// inside would go out as a voice note the phone cannot play: the first page of
+// an Ogg Opus stream carries the OpusHead packet.
+func isOggOpus(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, 64)
+	n, _ := io.ReadFull(f, head)
+	head = head[:n]
+	return bytes.HasPrefix(head, []byte("OggS")) && bytes.Contains(head, []byte("OpusHead"))
+}
+
 // fetchFile resolves a send's source to a local file: a path on this machine
 // is used as it is, a URL is downloaded to a temporary file.
 func (s *Server) fetchFile(ctx context.Context, source, filename string) (string, func(), error) {
@@ -682,6 +918,9 @@ func (s *Server) fetchFile(ctx context.Context, source, filename string) (string
 		source = p
 	}
 	if filepath.IsAbs(source) {
+		if fromRemote(ctx) {
+			return "", nothing, errRemotePath
+		}
 		info, err := os.Stat(source)
 		if err != nil {
 			return "", nothing, fmt.Errorf("cannot read %s: %v", source, err)
@@ -694,13 +933,16 @@ func (s *Server) fetchFile(ctx context.Context, source, filename string) (string
 	if !strings.HasPrefix(source, "http://") && !strings.HasPrefix(source, "https://") {
 		return "", nothing, errors.New("url must be an http(s) URL or an absolute path on this machine")
 	}
+	if fromRemote(ctx) && !strings.HasPrefix(source, "https://") {
+		return "", nothing, errRemoteHTTPS
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
 		return "", nothing, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := downloadClient(ctx).Do(req)
 	if err != nil {
 		return "", nothing, fmt.Errorf("could not download %s: %v", source, err)
 	}
@@ -758,7 +1000,9 @@ func (s *Server) sendLocation(ctx context.Context, a arguments) map[string]any {
 	if label != "" {
 		args = append(args, "--name", label)
 	}
-	return sendResult(s.delegated(ctx, args...))
+	out, err := s.delegated(ctx, args...)
+	return s.sent(ctx, out, err, webhook.Sent{Location: map[string]any{"latitude": *a.Latitude, "longitude": *a.Longitude,
+		"name": strings.TrimSpace(a.Name), "address": strings.TrimSpace(a.Address), "live": false}})
 }
 
 func (s *Server) sendPoll(ctx context.Context, a arguments) map[string]any {
@@ -772,10 +1016,13 @@ func (s *Server) sendPoll(ctx context.Context, a arguments) map[string]any {
 	for _, o := range a.Options {
 		args = append(args, "--option", o)
 	}
+	maxAnswers := 1
 	if a.MaxAnswers > 1 {
-		args = append(args, "--multi", strconv.Itoa(min(a.MaxAnswers, len(a.Options))))
+		maxAnswers = min(a.MaxAnswers, len(a.Options))
+		args = append(args, "--multi", strconv.Itoa(maxAnswers))
 	}
-	return sendResult(s.delegated(ctx, args...))
+	out, err := s.delegated(ctx, args...)
+	return s.sent(ctx, out, err, webhook.Sent{Poll: map[string]any{"question": a.Question, "options": a.Options, "max_answers": maxAnswers}})
 }
 
 func (s *Server) editMessage(ctx context.Context, a arguments) map[string]any {
@@ -789,7 +1036,10 @@ func (s *Server) editMessage(ctx context.Context, a arguments) map[string]any {
 	if !m.FromMe {
 		return toolError("only the account's own messages can be edited; this one was sent by %s", m.SenderJID)
 	}
-	return sendResult(s.delegated(ctx, "messages", "edit", "--chat", m.ChatJID, "--id", m.ID, "--message", a.Text))
+	// An edit that may or may not have gone out leaves the message there
+	// either way: its text, not its presence, tells.
+	out, err := s.delegated(ctx, "messages", "edit", "--chat", m.ChatJID, "--id", m.ID, "--message", a.Text)
+	return sendResultNext(out, err, uncertainEditNext)
 }
 
 func (s *Server) react(ctx context.Context, a arguments) map[string]any {
@@ -809,7 +1059,8 @@ func (s *Server) react(ctx context.Context, a arguments) map[string]any {
 	if sender != "" {
 		args = append(args, "--sender", sender)
 	}
-	return sendResult(s.delegated(ctx, args...))
+	out, err := s.delegated(ctx, args...)
+	return s.sent(ctx, out, err, webhook.Sent{Chat: m.ChatJID, ReactionTo: m.ID, Emoji: emoji})
 }
 
 // reactionSender is who wrote the message a reaction points at, as whatsmeow
@@ -880,8 +1131,16 @@ func (s *Server) checkNumbers(ctx context.Context, a arguments) map[string]any {
 	if len(a.Numbers) > 50 {
 		return toolError("check at most 50 numbers at a time")
 	}
+	if len(a.Numbers) > liveBurst && fromRemote(ctx) {
+		return toolError("from another computer, check at most %d numbers per call", liveBurst)
+	}
+	if fail := s.liveAllowed(ctx, len(a.Numbers)); fail != nil {
+		return fail
+	}
+	// The numbers are positional: after "--", none can be a flag.
+	args := append([]string{"contacts", "check", "--"}, a.Numbers...)
 	var out any
-	if err := s.exclusive(ctx, "check numbers", &out, append([]string{"contacts", "check"}, a.Numbers...)...); err != nil {
+	if err := s.exclusive(ctx, "check numbers", &out, args...); err != nil {
 		return toolError("%v", err)
 	}
 	return textResult(map[string]any{"results": out, "note": "a number WhatsApp did not answer for is unknown, not confirmed absent"}, false)
@@ -890,6 +1149,9 @@ func (s *Server) checkNumbers(ctx context.Context, a arguments) map[string]any {
 func (s *Server) profilePicture(ctx context.Context, a arguments) map[string]any {
 	if strings.TrimSpace(a.To) == "" {
 		return toolError("to is required")
+	}
+	if fail := s.liveAllowed(ctx, 1); fail != nil {
+		return fail
 	}
 	args := []string{"profile", "picture-info", "--jid", a.To}
 	if !a.Full {
@@ -979,21 +1241,30 @@ func (s *Server) downloadMedia(ctx context.Context, a arguments) map[string]any 
 	}
 	result := map[string]any{"message_id": m.ID, "chat_jid": m.ChatJID, "path": d.Path, "bytes": d.Bytes,
 		"media_type": m.MediaType, "mime_type": m.MimeType, "filename": m.Filename}
+	// A path on the server means nothing to an agent on another computer,
+	// and says how the server is laid out: it gets the content or a link.
+	remote := fromRemote(ctx)
+	if remote {
+		delete(result, "path")
+	}
 	if a.Link {
 		token := s.links.add(d.Path, m.MimeType, 10*time.Minute)
-		url := s.base() + "/media/" + token
+		url := s.baseFor(ctx) + "/media/" + token
 		result["url"] = url
 		result["expires_in_seconds"] = 600
-		result["curl"] = fmt.Sprintf("curl -sSf -o %q %q", filepath.Base(d.Path), url)
+		result["curl"] = curlHint(filepath.Base(d.Path), url)
 		return textResult(result, false)
 	}
 	if d.Bytes > 20<<20 {
 		// Too large to travel inside a tool result: hand out a link instead.
 		token := s.links.add(d.Path, m.MimeType, 10*time.Minute)
-		url := s.base() + "/media/" + token
+		url := s.baseFor(ctx) + "/media/" + token
 		result["url"], result["expires_in_seconds"] = url, 600
-		result["curl"] = fmt.Sprintf("curl -sSf -o %q %q", filepath.Base(d.Path), url)
+		result["curl"] = curlHint(filepath.Base(d.Path), url)
 		result["note"] = "the file is larger than 20 MiB, so it is not inlined: read it from path, or download it from url"
+		if remote {
+			result["note"] = "the file is larger than 20 MiB, so it is not inlined: download it from url"
+		}
 		return textResult(result, false)
 	}
 	body, err := os.ReadFile(d.Path)
@@ -1009,8 +1280,12 @@ func (s *Server) downloadMedia(ctx context.Context, a arguments) map[string]any 
 	case m.MediaType == "audio":
 		content = append(content, map[string]any{"type": "audio", "data": encoded, "mimeType": orDefault(m.MimeType, "audio/ogg")})
 	default:
+		uri := "file://" + d.Path
+		if remote {
+			uri = "whatsapp://media/" + url.PathEscape(m.ID) + extension(m)
+		}
 		content = append(content, map[string]any{"type": "resource", "resource": map[string]any{
-			"uri": "file://" + d.Path, "mimeType": orDefault(m.MimeType, "application/octet-stream"), "blob": encoded}})
+			"uri": uri, "mimeType": orDefault(m.MimeType, "application/octet-stream"), "blob": encoded}})
 	}
 	return map[string]any{"content": content, "isError": false}
 }

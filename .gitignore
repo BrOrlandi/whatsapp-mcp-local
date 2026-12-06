@@ -3,4 +3,11 @@ bin/
 dist/
 .vercel
 .env*
-video/
+/video/
+# The paid part, laid over the tree from the private repository
+# (docs/plano-multiplas-contas.md).
+internal/pro/
+cmd/*/zz_pro.go
+
+# A binary that `go build ./cmd/app` leaves at the root.
+/app

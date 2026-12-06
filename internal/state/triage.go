@@ -103,3 +103,21 @@ func (s *State) ClearMark(ctx context.Context, chat string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM triage WHERE chat_jid = ?`, chat)
 	return err
 }
+
+// ForgetConversations deletes what the app kept about conversations, the
+// transcripts and the handled and snoozed marks, when the conversations
+// themselves go (another number was connected and the person chose to delete
+// the previous one's). Settings, webhooks, keys and connections stay.
+func (s *State) ForgetConversations(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, table := range []string{"transcripts", "triage"} {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

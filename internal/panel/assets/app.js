@@ -13,7 +13,7 @@
     }
     return fetch(path, options).then(function (response) {
       return response.json().catch(function () { return {}; }).then(function (data) {
-        if (!response.ok) throw new Error(data.error || "erro " + response.status);
+        if (!response.ok) throw new Error(data.error || t("erro %d", response.status));
         return data;
       });
     });
@@ -31,7 +31,7 @@
     button.textContent = text;
     if (restoreAfter) {
       window.setTimeout(function () {
-        button.textContent = "Copiar";
+        button.textContent = t("Copiar");
         button.classList.remove("copy--done", "copy--failed");
       }, 2000);
     }
@@ -39,17 +39,17 @@
   function copy(text, button) {
     if (!navigator.clipboard) {
       button.classList.add("copy--failed");
-      label(button, "Selecione e copie", true);
+      label(button, t("Selecione e copie"), true);
       return;
     }
     navigator.clipboard.writeText(text).then(
-      function () { button.classList.add("copy--done"); label(button, "Copiado", true); },
-      function () { button.classList.add("copy--failed"); label(button, "Falhou", true); }
+      function () { button.classList.add("copy--done"); label(button, t("Copiado"), true); },
+      function () { button.classList.add("copy--failed"); label(button, t("Falhou"), true); }
     );
   }
   document.querySelectorAll("[data-copy]").forEach(function (block) {
     var source = block.querySelector("code") || block;
-    var button = el("button", "copy", "Copiar");
+    var button = el("button", "copy", t("Copiar"));
     button.type = "button";
     button.addEventListener("click", function () { copy(source.textContent, button); });
     var snippet = block.closest(".snippet");
@@ -68,7 +68,7 @@
       window.setTimeout(function () {
         if (!button) return;
         button.disabled = true;
-        button.textContent = form.getAttribute("data-busy") || "Aguarde";
+        button.textContent = form.getAttribute("data-busy") || t("Aguarde");
         button.insertBefore(el("span", "spinner"), button.firstChild);
       }, 0);
     });
@@ -81,30 +81,42 @@
       var note = document.querySelector('[data-client-note="' + client + '"]');
       var text = button.textContent;
       button.disabled = true;
-      button.textContent = "Configurando…";
+      button.textContent = client === "claude-desktop" && button.hasAttribute("data-reopens") ? t("Fechando o Claude e configurando…") : t("Configurando…");
       var add = function (replace) {
-        return api("/api/clients/" + client, { replace: replace }).then(function (result) {
+        // What the tool may do, when the step asks (the connect flow).
+        var level = document.querySelector('input[name="tool-access"]:checked');
+        var body = { replace: replace };
+        if (level) body.access = level.value;
+        return api("/api/clients/" + client, body).then(function (result) {
           if (result.conflict === undefined) return result;
           // Another server already answers to this name, most likely the
           // hosted v1. It is the person's to replace, not the page's.
-          var yes = window.confirm("O " + result.client + " já tem um servidor chamado \"whatsapp\", que aponta para:\n\n" +
-            result.conflict + "\n\nSubstituir por este WhatsApp local?" +
-            (client === "claude-desktop" ? " Uma cópia da configuração atual fica guardada." : " A configuração antiga é removida do " + result.client + "."));
-          if (!yes) throw new Error("Nada foi alterado: o servidor que já estava configurado continua lá.");
+          var yes = window.confirm(t("O %s já tem um servidor chamado \"whatsapp\", que aponta para:", result.client) + "\n\n" +
+            result.conflict + "\n\n" + t("Substituir por este WhatsApp local?") + " " +
+            (client === "claude-desktop" ? t("Uma cópia da configuração atual fica guardada.") : t("A configuração antiga é removida do %s.", result.client)));
+          if (!yes) throw new Error(t("Nada foi alterado: o servidor que já estava configurado continua lá."));
           return add(true);
         });
       };
-      add(false).then(function () {
-        button.textContent = "Configurado ✓";
+      add(false).then(function (result) {
+        button.textContent = t("Configurado ✓");
+        var step = button.closest(".flowstep");
+        var next = step && step.querySelector("[data-step-next]");
+        if (next) { next.classList.remove("btn--ghost"); next.focus(); }
         if (note) {
+          // The server read the configuration back before answering, so
+          // the page can say it is there, and where.
           note.hidden = false;
-          note.textContent = {
-            "claude-desktop": "Pronto. Agora feche o Claude Desktop e abra de novo.",
-            "claude-code": "Pronto. Agora abra uma sessão nova do Claude Code.",
-            "codex": "Pronto. Agora abra uma conversa nova no Codex.",
-            "cursor": "Pronto. Agora feche o Cursor e abra de novo."
+          note.classList.add("busy--ok");
+          note.textContent = (result.where ? t("Conferido: o WhatsApp está na configuração, em %s.", result.where) + " " : "") + {
+            "claude-desktop": result.reopened ? t("O Claude Desktop foi fechado e aberto de novo para carregar o WhatsApp.") : t("Agora feche o Claude Desktop por completo e abra de novo."),
+            "claude-code": t("Pronto. Agora abra uma sessão nova do Claude Code."),
+            "codex": t("Pronto. Agora abra uma conversa nova no Codex."),
+            "cursor": t("Pronto. Agora feche o Grok Build e abra de novo."),
+            "antigravity": t("Pronto. Agora feche o Antigravity e abra de novo.")
           }[client];
         }
+        helpAfter(90);
       }).catch(function (error) {
         button.disabled = false;
         button.textContent = text;
@@ -112,6 +124,132 @@
       });
     });
   });
+
+  // ---- one step at a time ----
+  // The connect flow shows its steps one by one, each with a button to the
+  // next. "Ver todos os passos" shows them all at once, for whoever got
+  // stuck; without the script, they are all there from the start.
+  document.querySelectorAll("ol.flowsteps").forEach(function (list) {
+    var steps = Array.prototype.slice.call(list.children);
+    if (steps.length < 2) return;
+    list.classList.add("flowsteps--one");
+    function show(i, focus) {
+      steps.forEach(function (step, j) { step.hidden = j !== i; });
+      if (!focus) return;
+      var title = steps[i].querySelector(".flowstep__title");
+      if (title) { title.setAttribute("tabindex", "-1"); title.focus(); }
+      list.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    function showAll() {
+      list.classList.remove("flowsteps--one");
+      steps.forEach(function (step) { step.hidden = false; });
+      list.querySelectorAll(".flowstep__nav, .flowstep__count").forEach(function (node) { node.remove(); });
+    }
+    steps.forEach(function (step, i) {
+      step.setAttribute("data-step", String(i + 1));
+      var count = el("p", "flowstep__count", t("Passo %d de %d", i + 1, steps.length));
+      step.insertBefore(count, step.firstChild);
+      var nav = el("div", "actions flowstep__nav");
+      if (i < steps.length - 1) {
+        // A step with its own button (Adicionar ao …, Criar a chave) keeps it
+        // the main one until it has worked. A key the next steps need holds
+        // them until it exists.
+        var own = step.querySelector("[data-add-client], form[data-create-key]");
+        var next = el("button", own ? "btn btn--ghost" : "btn", t("Próximo passo"));
+        next.type = "button";
+        next.setAttribute("data-step-next", "");
+        next.addEventListener("click", function () { show(i + 1, true); });
+        if (step.querySelector("form[data-key-required]")) {
+          next.disabled = true;
+          var why = el("p", "muted flowstep__hold", t("Crie a chave para seguir."));
+          why.setAttribute("data-key-hold", "");
+          nav.appendChild(why);
+          // Signing in instead needs no key: the next step is free, and it
+          // shows its keyless version (the style swaps them).
+          var pick = step.querySelector("[data-entry-pick]");
+          if (pick) {
+            var chosen = function () {
+              if (step.hasAttribute("data-key-ready")) return;
+              var login = pick.querySelector("input[value=login]").checked;
+              next.disabled = !login;
+              next.classList.toggle("btn--ghost", !login);
+              why.hidden = login;
+            };
+            pick.addEventListener("change", chosen);
+            chosen();
+          }
+        }
+        nav.appendChild(next);
+      }
+      if (i > 0) {
+        var back = el("button", "btn btn--ghost", t("Passo anterior"));
+        back.type = "button";
+        back.addEventListener("click", function () { show(i - 1, true); });
+        nav.appendChild(back);
+      }
+      var all = el("button", "btn btn--quiet btn--small", t("Ver todos os passos"));
+      all.type = "button";
+      all.addEventListener("click", showAll);
+      nav.appendChild(all);
+      step.appendChild(nav);
+    });
+    list.addEventListener("flowsteps:all", showAll);
+    show(0, false);
+  });
+
+  // ---- a key made in the connect flow ----
+  // The server mode's key for a tool, made without leaving the steps: it is
+  // shown once and written into every snippet that holds its placeholder.
+  document.querySelectorAll("form[data-create-key]").forEach(function (form) {
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var button = form.querySelector("button[type=submit]");
+      var note = form.querySelector("[data-key-note]");
+      var text = button.textContent;
+      button.disabled = true;
+      button.textContent = t("Criando a chave…");
+      note.hidden = true;
+      fetch(form.action, {
+        method: "POST", credentials: "same-origin", headers: { Accept: "application/json" },
+        body: new URLSearchParams(new FormData(form))
+      }).then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (data) {
+          if (!response.ok || !data.key) throw new Error(data.error || t("erro %d", response.status));
+          return data;
+        });
+      }).then(function (made) {
+        keyMade(form, made.key);
+      }).catch(function (error) {
+        button.disabled = false;
+        button.textContent = text;
+        note.hidden = false;
+        note.textContent = error.message;
+      });
+    });
+  });
+  function keyMade(form, key) {
+    var placeholder = form.getAttribute("data-placeholder");
+    var scope = form.closest("ol.flowsteps") || document;
+    form.hidden = true;
+    var shown = form.nextElementSibling;
+    if (shown && shown.hasAttribute("data-key-made")) {
+      shown.querySelector("[data-key-value]").textContent = key;
+      shown.hidden = false;
+    }
+    if (placeholder) {
+      scope.querySelectorAll("pre code").forEach(function (code) {
+        if (code.textContent.indexOf(placeholder) >= 0) code.textContent = code.textContent.split(placeholder).join(key);
+      });
+    }
+    scope.querySelectorAll("[data-key-pending]").forEach(function (node) { node.hidden = true; });
+    scope.querySelectorAll("[data-key-filled]").forEach(function (node) { node.hidden = false; });
+    var step = form.closest(".flowstep");
+    if (!step) return;
+    step.setAttribute("data-key-ready", "");
+    step.querySelectorAll("[data-key-hold]").forEach(function (node) { node.remove(); });
+    var next = step.querySelector("[data-step-next]");
+    if (next) { next.disabled = false; next.classList.remove("btn--ghost"); next.focus(); }
+  }
 
   // ---- waiting for a client ----
   // The daemon stamps every client that talks to it, so the page only has to
@@ -127,29 +265,241 @@
     }, 4000);
   }
 
+  // ---- not connecting ----
+  // When the tool takes a while to connect, the page offers the other way:
+  // Claude setting itself up, from a prompt that also tests the connection.
+  var helpTimer = 0;
+  function helpAfter(seconds) {
+    var help = document.querySelector("[data-wait-help]");
+    if (!help) return;
+    window.clearTimeout(helpTimer);
+    helpTimer = window.setTimeout(function () { help.hidden = false; }, seconds * 1000);
+  }
+  helpAfter(150);
+  document.querySelectorAll("[data-open-manual]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var manual = document.querySelector("[data-desktop-manual]");
+      if (!manual) return;
+      // The manual way sits in the first step, maybe hidden by now.
+      var list = manual.closest("ol.flowsteps");
+      if (list) list.dispatchEvent(new CustomEvent("flowsteps:all"));
+      manual.open = true;
+      manual.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+
+  // ---- celebration ----
+  // A "ta-da" and confetti when a tool connects: made here, with no files.
+  function fanfare() {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    try {
+      var ctx = new Ctx();
+      if (ctx.state === "suspended" && ctx.resume) ctx.resume();
+      var out = ctx.createGain();
+      out.gain.value = 0.18;
+      out.connect(ctx.destination);
+      var now = ctx.currentTime + 0.03;
+      // A short pickup, then a held major chord.
+      var notes = [
+        [392.0, 0, 0.12], [523.25, 0.13, 0.9], [659.25, 0.13, 0.9], [783.99, 0.13, 0.9], [1046.5, 0.16, 0.85]
+      ];
+      notes.forEach(function (n) {
+        var osc = ctx.createOscillator();
+        var filter = ctx.createBiquadFilter();
+        var gain = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.value = n[0];
+        filter.type = "lowpass";
+        filter.frequency.value = 2400;
+        var start = now + n[1], end = start + n[2];
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.5, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.25, start + 0.15);
+        gain.gain.exponentialRampToValueAtTime(0.0001, end);
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(out);
+        osc.start(start);
+        osc.stop(end + 0.05);
+      });
+      window.setTimeout(function () { ctx.close && ctx.close(); }, 1600);
+    } catch (e) {}
+  }
+  function confetti() {
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var canvas = el("canvas", "confetti");
+    canvas.setAttribute("aria-hidden", "true");
+    document.body.appendChild(canvas);
+    var ratio = window.devicePixelRatio || 1;
+    var w = window.innerWidth, h = window.innerHeight;
+    canvas.width = w * ratio;
+    canvas.height = h * ratio;
+    var g = canvas.getContext("2d");
+    g.scale(ratio, ratio);
+    // The brand's greens and gold.
+    var colours = ["#2fc9a0", "#0b6b5d", "#4adcb4", "#e5b53a", "#f2d27a", "#ffffff"];
+    var pieces = [];
+    for (var i = 0; i < 170; i++) {
+      var fromLeft = i % 2 === 0;
+      pieces.push({
+        x: fromLeft ? -10 : w + 10,
+        y: h * (0.55 + Math.random() * 0.3),
+        vx: (fromLeft ? 1 : -1) * (4 + Math.random() * 9),
+        vy: -(9 + Math.random() * 10),
+        size: 5 + Math.random() * 6,
+        spin: Math.random() * Math.PI,
+        vspin: (Math.random() - 0.5) * 0.3,
+        colour: colours[i % colours.length]
+      });
+    }
+    var started = Date.now();
+    (function frame() {
+      var age = Date.now() - started;
+      g.clearRect(0, 0, w, h);
+      g.globalAlpha = age > 2600 ? Math.max(0, 1 - (age - 2600) / 900) : 1;
+      pieces.forEach(function (p) {
+        p.vy += 0.32;
+        p.vx *= 0.985;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.spin += p.vspin;
+        g.save();
+        g.translate(p.x, p.y);
+        g.rotate(p.spin);
+        g.fillStyle = p.colour;
+        g.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+        g.restore();
+      });
+      if (age < 3500) window.requestAnimationFrame(frame);
+      else canvas.remove();
+    })();
+  }
+  function celebrate(sound) {
+    if (sound) fanfare();
+    confetti();
+  }
+  try {
+    if (window.sessionStorage.getItem("celebrate") === "1" && document.querySelector("[data-connected]")) {
+      window.sessionStorage.removeItem("celebrate");
+      celebrate(false);
+    }
+  } catch (e) {}
+
   // ---- waiting for one tool ----
   // The connect flow's last step: the page turns into "connected" once the
-  // tool it is about connects after the page was opened, or, for any other
-  // tool, once one that was not here before does.
+  // tool makes any request after the page was opened. The panel decides
+  // which (wait.go): the access made in this flow, or the tool's own row.
   var waitTool = document.querySelector("[data-wait-tool]");
   if (waitTool) {
-    var toolClient = waitTool.getAttribute("data-wait-tool");
-    var knownClients = (waitTool.getAttribute("data-wait-known") || "").split(" ").filter(Boolean);
-    var waitSince = Number(waitTool.getAttribute("data-wait-since") || 0) * 1000;
-    var toolPolls = 0;
-    var toolWatch = window.setInterval(function () {
-      if (++toolPolls > 150) { window.clearInterval(toolWatch); return; }
-      api("/api/state").then(function (state) {
-        var hit = (state.clients || []).some(function (c) {
-          if (!toolClient) return knownClients.indexOf(c.name) < 0;
-          return c.name.indexOf(toolClient) === 0 && Date.parse(c.last_seen) >= waitSince;
-        });
-        if (hit) {
+    var toolKey = waitTool.getAttribute("data-wait-tool");
+    var waitSince = waitTool.getAttribute("data-wait-since") || "0";
+    var waitResult = document.querySelector("[data-wait-result]");
+    var connected = false;
+    var checkTool = function () {
+      return api("/api/wait?tool=" + encodeURIComponent(toolKey) + "&since=" + encodeURIComponent(waitSince)).then(function (wait) {
+        var hit = !!wait.connected;
+        if (hit && !connected) {
+          connected = true;
           window.clearInterval(toolWatch);
-          window.location.replace(window.location.pathname + "?conectado=1");
+          window.clearTimeout(helpTimer);
+          // The fanfare plays here, where the person already clicked:
+          // a page that just loaded may not make sound yet.
+          celebrate(true);
+          try { window.sessionStorage.setItem("celebrate", "1"); } catch (e) {}
+          window.setTimeout(function () {
+            window.location.replace(window.location.pathname + "?conectado=1&via=" + encodeURIComponent(wait.id || ""));
+          }, 1800);
         }
-      }).catch(function () {});
-    }, 4000);
+        return hit;
+      });
+    };
+    // It keeps asking while the page is open: asking the app on this
+    // computer costs nothing, and a connection can take a while.
+    var toolWatch = window.setInterval(function () { checkTool().catch(function () {}); }, 4000);
+    var checkButton = document.querySelector("[data-wait-check]");
+    if (checkButton) {
+      checkButton.addEventListener("click", function () {
+        checkButton.disabled = true;
+        checkTool().then(function (hit) {
+          if (hit || !waitResult) return;
+          waitResult.hidden = false;
+          waitResult.textContent = t("Ainda não vi %s se conectar. Se a ferramenta já respondeu com o seu WhatsApp, pode pular este passo.", waitTool.getAttribute("data-wait-who") || "");
+        }).catch(function (error) {
+          if (waitResult) { waitResult.hidden = false; waitResult.textContent = error.message; }
+        }).then(function () { checkButton.disabled = false; });
+      });
+    }
+  }
+
+  // ---- language ----
+  // The first screen's buttons and the choice in Configurações: kept in
+  // config.json, and the page comes back in the new language.
+  // byPointer is whether the last choice came from a mouse or a finger,
+  // rather than the keyboard.
+  var byPointer = false;
+  document.addEventListener("pointerdown", function () { byPointer = true; }, true);
+  document.addEventListener("keydown", function () { byPointer = false; }, true);
+  function chooseLanguage(code, controls) {
+    var note = document.querySelector("[data-language-note]");
+    controls.forEach(function (c) { c.disabled = true; });
+    return api("/api/idioma", { language: code }).then(function () {
+      // The page comes back where it was; when the choice was made with the
+      // keyboard, with the focus on the language chosen. Not after a click,
+      // where the focus would keep its tooltip open.
+      var anchored = false;
+      try {
+        if (byPointer) window.sessionStorage.removeItem("language-focus");
+        else window.sessionStorage.setItem("language-focus", code);
+        // Where the chosen control sits on the screen: theme.js puts it back
+        // there before the new page shows (the text above it changes height,
+        // so the scroll position alone would not do).
+        var chosen = controls.filter(function (c) {
+          return (c.getAttribute("data-language-pick") !== null ? c.getAttribute("data-language-pick") : c.value) === code;
+        })[0];
+        if (chosen) {
+          var box = (chosen.closest("label") || chosen).getBoundingClientRect();
+          window.sessionStorage.setItem("language-anchor", JSON.stringify({ code: code, top: box.top }));
+          anchored = true;
+        }
+      } catch (e) {}
+      // A navigation rather than a reload: browsers that cross-fade between
+      // pages do it for a navigation, never for a reload. Without the
+      // fragment, which would only scroll this page instead of loading it.
+      // With nothing stored to find the place again, a reload at least
+      // keeps the scroll.
+      if (anchored) window.location.replace(window.location.pathname + window.location.search);
+      else window.location.reload();
+    }).catch(function (error) {
+      controls.forEach(function (c) { c.disabled = false; });
+      if (note) { note.hidden = false; note.textContent = error.message; }
+    });
+  }
+  var picks = Array.prototype.slice.call(document.querySelectorAll("[data-language-pick]"));
+  picks.forEach(function (button) {
+    button.addEventListener("click", function () {
+      if (button.getAttribute("aria-pressed") === "true") return;
+      picks.forEach(function (b) { b.setAttribute("aria-pressed", b === button ? "true" : "false"); });
+      chooseLanguage(button.getAttribute("data-language-pick"), picks);
+    });
+  });
+  var radios = Array.prototype.slice.call(document.querySelectorAll("[data-language]"));
+  radios.forEach(function (input) {
+    input.addEventListener("change", function () { chooseLanguage(input.value, radios); });
+  });
+  var refocus = null;
+  try {
+    refocus = window.sessionStorage.getItem("language-focus");
+    window.sessionStorage.removeItem("language-focus");
+  } catch (e) {}
+  if (refocus !== null) {
+    picks.concat(radios).some(function (control) {
+      var code = control.getAttribute("data-language-pick");
+      if (code === null) code = control.value;
+      if (code !== refocus) return false;
+      control.focus({ preventScroll: true });
+      return true;
+    });
   }
 
   // ---- pairing ----
@@ -205,7 +555,7 @@
           break;
         case "error":
           showOnly("error");
-          pairing.querySelector("[data-error-text]").textContent = "Não foi possível conectar: " + p.error;
+          pairing.querySelector("[data-error-text]").textContent = state.pairing_error || t("Não foi possível conectar agora. Clique em Tentar de novo.");
           break;
         case "done":
           window.location.reload();
@@ -262,7 +612,7 @@
   // the phone shows.
   var preview = document.querySelector("[data-chats]");
   if (preview) {
-    var palette = ["#128c7e", "#34b7f1", "#e0654a", "#8e5bd8", "#d6a01b", "#2c9f6a", "#c2477f", "#4a6fd6"];
+    var palette = ["#128c7e", "#b8860b", "#e0654a", "#8e5bd8", "#d6a01b", "#2c9f6a", "#c2477f", "#6b8e23"];
     var list = preview.querySelector("[data-chat-list]");
     var countPill = preview.querySelector("[data-chats-count]");
     var thread = preview.querySelector("[data-thread]");
@@ -289,14 +639,14 @@
     }
     function when(iso) {
       var d = new Date(iso), now = new Date();
-      if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-      if (new Date(now.getTime() - 86400000).toDateString() === d.toDateString()) return "Ontem";
-      if (now - d < 6 * 86400000) return d.toLocaleDateString("pt-BR", { weekday: "long" });
-      return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
+      if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(document.documentElement.lang, { hour: "2-digit", minute: "2-digit" });
+      if (new Date(now.getTime() - 86400000).toDateString() === d.toDateString()) return t("Ontem");
+      if (now - d < 6 * 86400000) return d.toLocaleDateString(document.documentElement.lang, { weekday: "long" });
+      return d.toLocaleDateString(document.documentElement.lang, { day: "2-digit", month: "2-digit", year: "2-digit" });
     }
-    var mediaLabels = { image: "📷 Foto", video: "🎥 Vídeo", audio: "🎤 Áudio", document: "📄 Documento", sticker: "Figurinha", location: "📍 Localização", live_location: "📍 Localização em tempo real", contact: "👤 Contato", poll: "📊 Enquete" };
+    var mediaLabels = { image: "📷 " + t("Foto"), video: "🎥 " + t("Vídeo"), audio: "🎤 " + t("Áudio"), document: "📄 " + t("Documento"), sticker: t("Figurinha"), location: "📍 " + t("Localização"), live_location: "📍 " + t("Localização em tempo real"), contact: "👤 " + t("Contato"), poll: "📊 " + t("Enquete") };
     function mediaText(media, text) {
-      var lbl = mediaLabels[media] || (media ? "Mídia" : "");
+      var lbl = mediaLabels[media] || (media ? t("Mídia") : "");
       if (lbl && text && text.charAt(0) !== "[") return lbl + " · " + text;
       return lbl || text;
     }
@@ -306,9 +656,9 @@
 
     function renderChats() {
       list.textContent = "";
-      countPill.textContent = chats.length ? chats.length + " conversas" : "nenhuma ainda";
+      countPill.textContent = chats.length ? (chats.length === 1 ? t("1 conversa") : t("%d conversas", chats.length)) : t("nenhuma ainda");
       if (!chats.length) {
-        list.appendChild(el("li", "empty", "Nenhuma conversa guardada ainda. Assim que o celular mandar o histórico, elas aparecem aqui."));
+        list.appendChild(el("li", "empty", t("Nenhuma conversa guardada ainda. Assim que o celular mandar o histórico, elas aparecem aqui.")));
         return;
       }
       chats.forEach(function (c) {
@@ -323,7 +673,7 @@
         top.appendChild(el("span", "chat__name", c.name));
         top.appendChild(el("span", "chat__time" + (c.unread ? " chat__time--unread" : ""), when(c.at)));
         var bottom = el("span", "chat__bottom");
-        var prefix = c.last_from_me ? "Você: " : (c.group && c.last_sender ? firstName(c.last_sender) + ": " : "");
+        var prefix = c.last_from_me ? t("Você") + ": " : (c.group && c.last_sender ? firstName(c.last_sender) + ": " : "");
         bottom.appendChild(el("span", "chat__last", prefix + mediaText(c.last_media, c.last_text)));
         if (c.unread) bottom.appendChild(el("span", "chat__badge", String(c.unread)));
         else if (c.pinned) bottom.appendChild(el("span", "chat__pin", "📌"));
@@ -339,14 +689,14 @@
     function bubble(m, showWho) {
       var b = el("div", "bubble" + (m.from_me ? " bubble--me" : ""));
       if (showWho && !m.from_me && m.sender) b.appendChild(el("span", "bubble__who", m.sender));
-      if (m.media) b.appendChild(el("div", "bubble__media", mediaLabels[m.media] || "Mídia"));
+      if (m.media) b.appendChild(el("div", "bubble__media", mediaLabels[m.media] || t("Mídia")));
       if (m.text && m.text.charAt(0) !== "[") b.appendChild(el("div", "bubble__text", m.text));
       if (m.transcript) {
         var tr = el("div", "bubble__transcript", m.transcript);
-        if (m.transcript_corrected) tr.title = "Corrigida pelo contexto da conversa";
+        if (m.transcript_corrected) tr.title = t("Corrigida pelo contexto da conversa");
         b.appendChild(tr);
       }
-      b.appendChild(el("span", "bubble__time", new Date(m.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })));
+      b.appendChild(el("span", "bubble__time", new Date(m.at).toLocaleTimeString(document.documentElement.lang, { hour: "2-digit", minute: "2-digit" })));
       return b;
     }
 
@@ -374,16 +724,16 @@
           thread.textContent = "";
           var lastDay = "";
           data.messages.forEach(function (m) {
-            var day = new Date(m.at).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
+            var day = new Date(m.at).toLocaleDateString(document.documentElement.lang, { day: "2-digit", month: "long", year: "numeric" });
             if (day !== lastDay) { thread.appendChild(el("div", "thread__day", day)); lastDay = day; }
             thread.appendChild(bubble(m, c.group));
           });
-          if (!data.messages.length) thread.appendChild(el("div", "empty", "Nenhuma mensagem desta conversa ainda."));
+          if (!data.messages.length) thread.appendChild(el("div", "empty", t("Nenhuma mensagem desta conversa ainda.")));
           thread.scrollTop = thread.scrollHeight;
         }
-        threadMeta.textContent = c.messages.toLocaleString("pt-BR") + (c.messages === 1 ? " mensagem guardada" : " mensagens guardadas") +
-          (data.oldest ? ", desde " + new Date(data.oldest).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" }) : "") +
-          " · as últimas " + data.messages.length + " aqui";
+        threadMeta.textContent = (c.messages === 1 ? t("1 mensagem guardada") : t("%s mensagens guardadas", c.messages.toLocaleString(document.documentElement.lang))) +
+          (data.oldest ? ", " + t("desde %s", new Date(data.oldest).toLocaleDateString(document.documentElement.lang, { day: "2-digit", month: "short", year: "numeric" })) : "") +
+          " · " + (data.messages.length === 1 ? t("a última aqui") : t("as últimas %d aqui", data.messages.length));
       }).catch(function (error) { thread.textContent = error.message; });
     }
 
@@ -392,8 +742,8 @@
       api("/api/history", chat ? { chat_jid: chat } : {}).then(function (data) {
         note.hidden = false;
         note.textContent = data.started
-          ? "Pedido enviado ao celular. As mensagens mais antigas chegam em até um minuto; a tela se atualiza sozinha."
-          : "Já há um pedido de histórico em andamento. Assim que ele terminar, dá para pedir de novo.";
+          ? t("Pedido enviado ao celular. As mensagens mais antigas chegam em até um minuto; a tela se atualiza sozinha.")
+          : t("Já há um pedido de histórico em andamento. Assim que ele terminar, dá para pedir de novo.");
         watchHistory(button, note);
       }).catch(function (error) {
         button.disabled = false;
@@ -403,22 +753,24 @@
     }
     function watchHistory(button, note) {
       var tries = 0;
-      var t = window.setInterval(function () {
-        if (++tries > 90) { window.clearInterval(t); button.disabled = false; return; }
+      var timer = window.setInterval(function () {
+        if (++tries > 90) { window.clearInterval(timer); button.disabled = false; return; }
         api("/api/chats").then(function (data) {
           var job = data.history;
           if (job && job.finished_at) {
-            window.clearInterval(t);
+            window.clearInterval(timer);
             button.disabled = false;
             var failed = job.failures ? Object.keys(job.failures).length : 0;
             note.textContent = job.messages_added
-              ? "Chegaram " + job.messages_added.toLocaleString("pt-BR") + " mensagens mais antigas."
+              ? (job.messages_added === 1 ? t("Chegou 1 mensagem mais antiga.") : t("Chegaram %s mensagens mais antigas.", job.messages_added.toLocaleString(document.documentElement.lang)))
               : failed
-                ? "O celular não respondeu. Confira se ele está com internet e tente de novo."
-                : "O celular não tinha mensagens mais antigas para mandar.";
+                ? t("O celular não respondeu. Confira se ele está com internet e tente de novo.")
+                : t("O celular não tinha mensagens mais antigas para mandar.");
             refresh();
           } else if (job) {
-            note.textContent = "Buscando… " + job.chats_done + " de " + job.chats.length + " conversas, " + job.messages_added + " mensagens novas até agora.";
+            note.textContent = t("Buscando… %d de %s, %s até agora.", job.chats_done,
+              job.chats.length === 1 ? t("1 conversa") : t("%d conversas", job.chats.length),
+              job.messages_added === 1 ? t("1 mensagem nova") : t("%s mensagens novas", job.messages_added.toLocaleString(document.documentElement.lang)));
           }
         }).catch(function () {});
       }, 3000);
@@ -471,7 +823,7 @@
         return;
       }
       if (!mark) {
-        said = el("span", "sr-only", "Atenção: ");
+        said = el("span", "sr-only", t("Atenção:") + " ");
         mark = el("span", "nav__alert", "!");
         mark.setAttribute("aria-hidden", "true");
         tab.insertBefore(said, tab.querySelector(".nav__label"));
@@ -514,10 +866,10 @@
     var syncWatch = window.setInterval(function () {
       api("/api/state").then(function (state) {
         if (state.arriving) {
-          syncing.querySelector("[data-sync-count]").textContent = (state.arriving_count || 0).toLocaleString("pt-BR");
+          syncing.querySelector("[data-sync-count]").textContent = (state.arriving_count || 0).toLocaleString(document.documentElement.lang);
         } else {
           window.clearInterval(syncWatch);
-          syncing.textContent = "Histórico recebido.";
+          syncing.textContent = t("Histórico recebido.");
           syncing.classList.remove("busy");
         }
       }).catch(function () {});
@@ -525,51 +877,17 @@
   }
 })();
 
-// Local transcription install, with its progress.
-(function () {
-  var button = document.querySelector("[data-asr-install]");
-  if (!button) return;
-  var progress = document.querySelector("[data-asr-progress]");
-  var step = document.querySelector("[data-asr-step]");
-  function poll() {
-    fetch("/api/asr", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (d) {
-      var i = d.status && d.status.install || {};
-      if (d.status && d.status.ready) { window.location.reload(); return; }
-      if (i.state === "error") { window.location.reload(); return; }
-      if (i.state === "running") {
-        progress.hidden = false;
-        step.textContent = (i.step || "Preparando") + (i.total ? " · " + Math.floor(100 * i.downloaded / i.total) + "%" : "");
-      }
-      window.setTimeout(poll, 1500);
-    }).catch(function () { window.setTimeout(poll, 3000); });
-  }
-  button.addEventListener("click", function () {
-    button.disabled = true;
-    progress.hidden = false;
-    step.textContent = "Preparando…";
-    fetch("/api/asr/install", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" })
-      .then(function () { poll(); });
-  });
-  if (!progress.hidden) poll();
-})();
-
-// Inside the desktop app: links leave for the browser, settings save as they
-// change, and updates are looked for and installed from the Configurações page.
+// Inside the desktop app: links leave for the browser and settings save as
+// they change.
 (function () {
   "use strict";
   if (!document.documentElement.hasAttribute("data-app")) return;
-
-  function el(tag, cls) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    return node;
-  }
 
   function post(path, body) {
     return fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body || {}) })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (data) {
-          if (!r.ok) throw new Error(data.error || "erro " + r.status);
+          if (!r.ok) throw new Error(data.error || t("erro %d", r.status));
           return data;
         });
       });
@@ -581,7 +899,9 @@
     var link = event.target.closest && event.target.closest("a[href]");
     if (!link) return;
     var href = link.getAttribute("href");
-    if (!/^https?:\/\//i.test(href)) return;
+    // The project's addresses too (the logs dialog, the feedback card): the
+    // window opens no mail program by itself.
+    if (!/^(https?:\/\/|mailto:)/i.test(href)) return;
     event.preventDefault();
     post("/api/abrir", { url: href }).catch(function () {});
   });
@@ -603,13 +923,33 @@
 
   var folder = document.querySelector("[data-open-folder]");
   if (folder) folder.addEventListener("click", function () { post("/api/abrir-pasta").catch(function () {}); });
+})();
 
-  // Updates: the card in Configurações and the banner on every page show the
-  // same state, asked for every minute so a version found in the background
-  // appears without a reload.
+// Updates, in the desktop app and on a server: the card in Configurações and
+// the banner on every page show the same state, asked for every minute so a
+// version found in the background appears without a reload.
+(function () {
+  "use strict";
+  function el(tag, cls) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    return node;
+  }
+  function post(path, body) {
+    return fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body || {}) })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (data) {
+          if (!r.ok) throw new Error(data.error || t("erro %d", r.status));
+          return data;
+        });
+      });
+  }
+
   var card = document.querySelector("[data-update]");
   var banner = document.querySelector("[data-update-banner]");
   if (!card && !banner) return;
+  // On a server the page cannot install: it shows the command to run there.
+  var server = (card || banner).hasAttribute("data-update-server");
   var timer = null;
   var DISMISSED = "wamcp-update-dismissed";
 
@@ -620,84 +960,102 @@
 
   function describe(u) {
     switch (u.state) {
-      case "checking": return "Procurando uma versão nova…";
-      case "current": return "Você já tem a versão mais recente.";
-      case "available": return "A versão " + u.latest + " está disponível. O aplicativo será reiniciado após a instalação.";
-      case "downloading": return "Baixando a versão " + u.latest + "… " + (u.progress || 0) + "%";
-      case "ready": return "Versão " + u.latest + " pronta. O app está reiniciando.";
-      case "manual": return "A versão " + u.latest + " está disponível. Neste sistema, ela é instalada pelo pacote: baixe e instale como da primeira vez.";
-      case "unsupported": return "Esta é uma versão de desenvolvimento (" + u.current + "), que não se atualiza sozinha.";
-      case "error": return "Não foi possível atualizar agora: " + u.error;
+      case "checking": return t("Procurando uma versão nova…");
+      case "current": return t("Você já tem a versão mais recente.");
+      case "available": return t("A versão %s está disponível. O aplicativo será reiniciado após a instalação.", u.latest);
+      case "downloading": return t("Baixando a versão %s…", u.latest) + " " + (u.progress || 0) + "%";
+      case "ready": return t("Versão %s pronta. O app está reiniciando.", u.latest);
+      case "manual": return t("A versão %s está disponível. Neste sistema, ela é instalada pelo pacote: baixe e instale como da primeira vez.", u.latest);
+      case "unsupported": return t("Esta é uma versão de desenvolvimento (%s), que não se atualiza sozinha.", u.current);
+      case "error": return t("Não foi possível atualizar agora. Clique em Procurar atualização para tentar de novo.");
     }
     return "";
   }
 
-  // The card shows the installed version only; a badge beside it says
-  // whether it is the latest, and a new version gets the loud one.
-  function badge(u) {
+  // The card: under the installed version, a line for where it stands; a
+  // new version gets its own green box instead, with its name, what changed
+  // and how to get it. The page draws the same thing on first load.
+  function status(u) {
     switch (u.state) {
-      case "current": return { tone: "pill--ok", text: "Mais recente" };
-      case "available": case "manual": return { tone: "pill--new", text: "Nova versão " + u.latest };
-      case "checking": return { tone: "pill--off pill--busy", text: "Procurando…", spin: true };
-      case "downloading": return { tone: "pill--new pill--busy", text: "Baixando " + u.latest + "… " + (u.progress || 0) + "%", spin: true };
-      case "ready": return { tone: "pill--new pill--busy", text: "Reiniciando…", spin: true };
-      case "unsupported": return { tone: "pill--off", text: "Versão de desenvolvimento" };
+      case "current": return { tone: "ok", text: t("Você já tem a versão mais recente.") };
+      case "checking": return { tone: "", text: t("Procurando uma versão nova…") };
+      case "unsupported": return { tone: "", text: t("Esta é uma versão de desenvolvimento (%s), que não se atualiza sozinha.", u.current) };
+      // What went wrong stays in the log: the line says what to click.
+      case "error": return { tone: "error", text: server ? t("Não foi possível procurar uma versão nova agora. Clique em Procurar atualização para tentar de novo.") : t("Não foi possível atualizar agora. Clique em Procurar atualização para tentar de novo.") };
     }
     return null;
   }
-
+  function setStatus(s) {
+    var line = card && card.querySelector("[data-update-status]");
+    if (!line) return;
+    line.hidden = !s;
+    if (!s) return;
+    line.className = "update-status" + (s.tone ? " update-status--" + s.tone : "");
+    line.querySelector("[data-update-status-text]").textContent = s.text;
+  }
+  function found(u) {
+    if (server) return u.state === "available";
+    return u.state === "available" || u.state === "manual" || u.state === "downloading" || u.state === "ready";
+  }
+  // What the box says on the computer, under the version's name.
   function note(u) {
     switch (u.state) {
-      case "available": case "downloading": return "O aplicativo será reiniciado após a instalação.";
-      case "manual": return "Neste sistema, ela é instalada pelo pacote: baixe e instale como da primeira vez.";
-      case "unsupported": return "Ela não se atualiza sozinha.";
-      case "error": return "Não foi possível atualizar agora: " + u.error;
+      case "available": return t("O aplicativo será reiniciado após a instalação.");
+      case "manual": return t("Neste sistema, ela é instalada pelo pacote: baixe e instale como da primeira vez.");
+      case "downloading": return t("Baixando a versão %s…", u.latest) + " " + (u.progress || 0) + "%";
+      case "ready": return t("Versão %s pronta. O app está reiniciando.", u.latest);
     }
     return "";
   }
 
   function renderCard(u) {
     if (!card) return;
-    var install = card.querySelector("[data-update-install]");
-    var page = card.querySelector("[data-update-page]");
-    var pill = card.querySelector("[data-update-badge]");
-    var b = badge(u);
-    pill.hidden = !b;
-    if (b) {
-      pill.className = "pill " + b.tone;
-      pill.textContent = b.text;
-      if (b.spin) {
-        var spin = el("span", "spinner");
-        spin.setAttribute("aria-hidden", "true");
-        pill.insertBefore(spin, pill.firstChild);
-      }
+    setStatus(status(u));
+    var box = card.querySelector("[data-update-found]");
+    if (!box) return;
+    box.hidden = !found(u);
+    if (box.hidden) return;
+    var latest = box.querySelector("[data-update-latest]");
+    if (latest) latest.textContent = u.latest || "";
+    var text = box.querySelector("[data-update-text]");
+    if (text) {
+      text.textContent = note(u);
+      text.hidden = !text.textContent;
     }
-    var text = card.querySelector("[data-update-text]");
-    text.textContent = note(u);
-    text.hidden = !text.textContent;
-    install.hidden = u.state !== "available";
-    install.disabled = false;
-    page.hidden = !(u.state === "manual" && u.page);
-    if (u.page) page.href = u.page;
+    var install = box.querySelector("[data-update-install]");
+    if (install) {
+      install.hidden = u.state !== "available";
+      install.disabled = false;
+    }
+    var page = box.querySelector("[data-update-page]");
+    if (page) {
+      page.hidden = !(u.state === "manual" && u.page);
+      if (u.page) page.href = u.page;
+    }
   }
 
   function renderBanner(u) {
     if (!banner) return;
     var shown = (u.state === "available" || u.state === "manual") ? !dismissed(u.latest) : (u.state === "downloading" || u.state === "ready");
+    if (server) shown = u.state === "available" && !dismissed(u.latest);
     banner.hidden = !shown;
     if (!shown) return;
     var text = banner.querySelector("[data-update-banner-text]");
+    if (server) {
+      text.textContent = t("O WhatsApp MCP %s está disponível.", u.latest);
+      return;
+    }
     var install = banner.querySelector("[data-update-banner-install]");
     var page = banner.querySelector("[data-update-banner-page]");
     install.hidden = u.state === "manual";
     page.hidden = u.state !== "manual";
     if (u.page) page.href = u.page;
     if (u.state === "available") {
-      text.textContent = "O WhatsApp MCP " + u.latest + " está disponível. O aplicativo será reiniciado após a instalação.";
+      text.textContent = t("O WhatsApp MCP %s está disponível. O aplicativo será reiniciado após a instalação.", u.latest);
       install.disabled = false;
-      install.textContent = "Atualizar agora";
+      install.textContent = t("Atualizar agora");
     } else if (u.state === "manual") {
-      text.textContent = "O WhatsApp MCP " + u.latest + " está disponível. Baixe e instale o pacote novo.";
+      text.textContent = t("O WhatsApp MCP %s está disponível. Baixe e instale o pacote novo.", u.latest);
     } else {
       text.textContent = describe(u);
       install.disabled = true;
@@ -725,36 +1083,35 @@
     button.insertBefore(spin, button.firstChild);
   }
   function install(button) {
-    busy(button, "Atualizando…");
+    busy(button, t("Atualizando…"));
     post("/api/atualizacao/instalar").then(render).catch(function (e) {
       button.disabled = false;
-      button.textContent = "Tentar de novo";
+      button.textContent = t("Tentar de novo");
       var text = (banner && !banner.hidden) ? banner.querySelector("[data-update-banner-text]") : card && card.querySelector("[data-update-text]");
-      if (text) { text.textContent = e.message; text.hidden = false; }
+      if (text) { text.textContent = t("Não foi possível atualizar agora. Clique em Tentar de novo."); text.hidden = false; }
     });
   }
 
   if (card) {
     var check = card.querySelector("[data-update-check]");
     check.addEventListener("click", function () {
-      busy(check, "Procurando…");
+      busy(check, t("Procurando…"));
+      setStatus(status({ state: "checking" }));
       // The answer comes back once GitHub has replied: a new version, or
       // none, or why it could not be asked.
       post("/api/atualizacao/verificar").then(render).catch(function (e) {
-        var text = card.querySelector("[data-update-text]");
-        text.textContent = "Não foi possível procurar agora: " + e.message;
-        text.hidden = false;
+        setStatus({ tone: "error", text: server ? t("Não foi possível procurar uma versão nova agora. Clique em Procurar atualização para tentar de novo.") : t("Não foi possível atualizar agora. Clique em Procurar atualização para tentar de novo.") });
       }).then(function () {
         check.disabled = false;
-        check.textContent = "Procurar atualização";
+        check.textContent = t("Procurar atualização");
       });
     });
     var cardInstall = card.querySelector("[data-update-install]");
-    cardInstall.addEventListener("click", function () { install(cardInstall); });
+    if (cardInstall) cardInstall.addEventListener("click", function () { install(cardInstall); });
   }
   if (banner) {
     var bannerInstall = banner.querySelector("[data-update-banner-install]");
-    bannerInstall.addEventListener("click", function () { install(bannerInstall); });
+    if (bannerInstall) bannerInstall.addEventListener("click", function () { install(bannerInstall); });
     banner.querySelector("[data-update-banner-close]").addEventListener("click", function () {
       banner.hidden = true;
       fetch("/api/atualizacao", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (u) {

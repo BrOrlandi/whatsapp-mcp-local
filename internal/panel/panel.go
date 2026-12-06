@@ -14,9 +14,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/diag"
 	"html/template"
 	"io"
 	"io/fs"
+	"log"
+	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -27,10 +31,18 @@ import (
 
 	qrcode "github.com/skip2/go-qrcode"
 
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/account"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/appconfig"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/brand"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/caller"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/history"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/httpserver"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/i18n"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/index"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localasr"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localkey"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/mcp"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/public"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/state"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/wacli"
 )
@@ -43,7 +55,10 @@ type Panel struct {
 	Supervisor *wacli.Supervisor
 	Index      *index.Index
 	State      *state.State
-	Token      string
+	// History asks, after another number is paired, what happens to the
+	// previous number's conversations; nil asks nothing.
+	History *history.Guard
+	Token   string
 	// Endpoint is the MCP's address now: it changes when the port does.
 	Endpoint func() string
 	// Desktop is what Claude Desktop runs to reach the MCP: the command
@@ -55,10 +70,30 @@ type Panel struct {
 	MCPProblem func() *PortProblem
 	// Host is the desktop app around the panel; nil on the command line.
 	Host Host
+	// Release is the version card outside the desktop app; nil shows none.
+	Release *Release
+	// DataDir is the data folder, whose config.json keeps the language
+	// picked on the command line, where there is no Host to keep it.
+	DataDir string
+	// Diag is the diagnostic log the Configurações page exports, or nil.
+	Diag *diag.Log
+	// PublicURL is the server mode's public address (scheme and host), or
+	// empty without it.
+	PublicURL string
+	// InternalURL is where the public listener answers inside the server's
+	// own network, the address a proxy in front of it points at; shown in
+	// Configurações, never changed there.
+	InternalURL string
+	// Logins are the server mode's OAuth logins still valid.
+	Logins func(context.Context) ([]state.Connection, error)
 
 	pages *template.Template
+	// oauth holds the codes of the local sign-in (localoauth.go).
+	oauth *localOAuth
 	code  codeCache
 	codex codeCache
+	// local is the local token's sign-in (localtoken.go).
+	local localGate
 }
 
 // PortProblem is the MCP's port taken by another program: WhatsApp keeps
@@ -81,19 +116,27 @@ type DesktopCommand struct {
 
 func (p *Panel) endpoint() string { return p.Endpoint() }
 
-type internalKey struct{}
+// endpointFor is the MCP's address as a caller sees it: the public one for
+// someone on the server mode's public address, this computer's otherwise.
+func (p *Panel) endpointFor(ctx context.Context) string {
+	if o := caller.From(ctx).Origin; o != "" {
+		return o + "/mcp"
+	}
+	return p.endpoint()
+}
 
-// Internal marks every request as coming from the app's own window, which
-// reaches the panel in memory rather than over the network: no other page
-// can send a request down that path, and the window's webview sends neither
-// Sec-Fetch-Site nor, on a fetch, Origin.
+// Internal marks every request as coming from the app's own window: the
+// local caller, with its Window flag set. The window reaches the panel in
+// memory rather than over the network: no other page can send a request down
+// that path, and the window's webview sends neither Sec-Fetch-Site nor, on a
+// fetch, Origin.
 //
 // The window's webview does not follow an HTTP redirect from the app, so a
 // redirect is answered with a page that navigates there itself.
 func Internal(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rw := &redirectWriter{ResponseWriter: w}
-		next.ServeHTTP(rw, r.WithContext(context.WithValue(r.Context(), internalKey{}, true)))
+		next.ServeHTTP(rw, r.WithContext(caller.With(r.Context(), caller.Caller{Kind: caller.Local, Window: true})))
 	})
 }
 
@@ -126,9 +169,42 @@ func (w *redirectWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-func isInternal(r *http.Request) bool {
-	v, _ := r.Context().Value(internalKey{}).(bool)
-	return v
+func isInternal(r *http.Request) bool { return caller.From(r.Context()).Window }
+
+// routeAccess is the class of the panel route a request matched: PanelAccess,
+// or LocalOnly for what only makes sense on this computer
+// (internal/httpserver/routes.go says which).
+func routeAccess(r *http.Request) caller.Access {
+	if a, ok := httpserver.RouteAccess(r.Pattern); ok && a == caller.LocalOnly {
+		return a
+	}
+	return caller.PanelAccess
+}
+
+// mayUsePanel reports whether the request's caller reaches the panel route
+// it matched.
+func mayUsePanel(r *http.Request) bool { return caller.From(r.Context()).May(routeAccess(r)) }
+
+// callerRefused answers 403 when the request's caller does not reach the
+// route, and reports whether it did.
+func callerRefused(w http.ResponseWriter, r *http.Request) bool {
+	if mayUsePanel(r) {
+		return false
+	}
+	if routeAccess(r) == caller.LocalOnly {
+		msg := i18n.T("Isto só pode ser feito no próprio servidor, onde o WhatsApp MCP está instalado.")
+		// The panel's scripts read an API error from JSON, and show it.
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+			return true
+		}
+		http.Error(w, msg, http.StatusForbidden)
+		return true
+	}
+	http.Error(w, "forbidden", http.StatusForbidden)
+	return true
 }
 
 const (
@@ -137,7 +213,7 @@ const (
 	conversationSize = 10
 )
 
-func (p *Panel) Register(mux *http.ServeMux) {
+func (p *Panel) Register(mux httpserver.Mux) {
 	p.pages = parseTemplates()
 
 	mux.HandleFunc("GET /{$}", p.page(p.conectar))
@@ -147,9 +223,14 @@ func (p *Panel) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /conectar/{tool}", p.page(p.connectTool))
 	mux.HandleFunc("GET /whatsapp", p.page(p.whatsapp))
 	mux.HandleFunc("POST /whatsapp/sair", p.form(p.logout))
+	mux.HandleFunc("POST /whatsapp/nome", p.form(p.nameNumber))
+	mux.HandleFunc("POST /whatsapp/historico/visto", p.form(p.historySeen))
 	mux.HandleFunc("GET /status", p.page(p.status))
 	mux.HandleFunc("GET /api/asr", p.api(p.apiASR))
 	mux.HandleFunc("POST /api/asr/install", p.api(p.apiASRInstall))
+	mux.HandleFunc("POST /api/asr/remote", p.api(p.apiASRRemote))
+	mux.HandleFunc("POST /configuracoes/transcricao/contexto", p.form(p.saveContext))
+	mux.HandleFunc("POST /api/asr/contexto", p.api(p.apiASRContext))
 	mux.HandleFunc("GET /funcoes", p.page(p.funcoes))
 	mux.HandleFunc("GET /receitas", p.page(p.receitas))
 	mux.HandleFunc("GET /ajuda", p.page(p.ajuda))
@@ -161,9 +242,12 @@ func (p *Panel) Register(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("POST /conexoes/remover", p.form(p.removeConnection))
 	mux.HandleFunc("POST /conexoes/renomear", p.form(p.renameConnection))
+	mux.HandleFunc("POST /conexoes/salvar", p.form(p.saveConnection))
+	mux.HandleFunc("POST /conexoes/chave-propria", p.ownKey)
 
 	mux.HandleFunc("GET /api/status", p.api(p.apiStatus))
 	mux.HandleFunc("GET /api/state", p.api(p.apiState))
+	mux.HandleFunc("GET /api/wait", p.api(p.apiWait))
 	mux.HandleFunc("GET /api/pulse", p.api(p.apiPulse))
 	mux.HandleFunc("GET /api/chats", p.api(p.apiChats))
 	mux.HandleFunc("GET /api/chats/{jid}", p.api(p.apiConversation))
@@ -171,17 +255,28 @@ func (p *Panel) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/pair/qr.png", p.qr)
 	mux.HandleFunc("POST /api/pair", p.api(p.apiPair))
 	mux.HandleFunc("POST /api/pair/cancel", p.api(p.apiCancelPair))
+	mux.HandleFunc("POST /api/logout", p.api(p.apiLogout))
 	mux.HandleFunc("POST /api/clients/{client}", p.api(p.apiAddClient))
+	mux.HandleFunc("POST /api/idioma", p.api(p.apiLanguage))
+	mux.HandleFunc("POST /configuracoes/idioma", p.form(p.languageForm))
 	if p.Host != nil {
 		p.registerApp(mux)
+	} else if p.Release != nil {
+		p.registerRelease(mux)
 	}
+	p.registerDiagnostic(mux)
+	p.registerRemoteAccess(mux)
+	p.registerLocalToken(mux)
+	p.registerLocalOAuth(mux)
+	mux.HandleFunc("POST /configuracoes/acesso", p.form(p.saveAskNewTools))
 	registerAssets(mux)
 }
 
 // registerAssets serves the scripts and icons every page loads.
-func registerAssets(mux *http.ServeMux) {
+func registerAssets(mux httpserver.Mux) {
 	sub, _ := fs.Sub(assets, "assets")
-	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(sub))))
+	mux.HandleFunc("GET /assets/i18n.js", translations)
+	mux.Handle("GET /assets/", http.StripPrefix("/assets/", revalidated(sub)))
 	icon := func(ctype string, body []byte) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", ctype)
@@ -214,10 +309,22 @@ func sameOrigin(r *http.Request) bool {
 	if site != "" && site != "same-origin" && !(site == "none" && r.Method == http.MethodGet) {
 		return false
 	}
-	if origin != "" && origin != "http://"+r.Host {
+	// On the public listener the page's origin is the public address, which
+	// the proxy in front may not pass on as the Host.
+	who := caller.From(r.Context())
+	own := who.Origin
+	if own == "" {
+		own = "http://" + r.Host
+	}
+	if origin != "" && origin != own {
 		return false
 	}
 	if r.Method == http.MethodPost && site == "" && origin == "" {
+		return false
+	}
+	// From outside this computer, anything that changes something must name
+	// its origin, which a browser always does.
+	if who.Kind != caller.Local && r.Method != http.MethodGet && r.Method != http.MethodHead && origin == "" {
 		return false
 	}
 	return true
@@ -232,6 +339,15 @@ func (p *Panel) page(f func(http.ResponseWriter, *http.Request) (string, any)) h
 	// installer opening the browser, a link in the README): another origin can
 	// neither read nor frame it, so only the requests that act are guarded.
 	return func(w http.ResponseWriter, r *http.Request) {
+		if callerRefused(w, r) {
+			return
+		}
+		// With a token, a browser types it once before the panel opens, so
+		// the page's actions carry it (localtoken.go).
+		if !p.tokenProved(r) {
+			askForToken(w, r, r.URL.RequestURI())
+			return
+		}
 		name, data := f(w, r)
 		if name == "" {
 			return // f answered already, with a redirect
@@ -254,27 +370,58 @@ func (p *Panel) page(f func(http.ResponseWriter, *http.Request) (string, any)) h
 // form handles a plain HTML form post and redirects to where f says.
 func (p *Panel) form(f func(*http.Request) (string, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if callerRefused(w, r) {
+			return
+		}
 		if !sameOrigin(r) {
 			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if !p.mayAct(r) {
+			askForToken(w, r, returnTo(r))
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		to, err := f(r)
 		if err != nil {
-			sep := "?"
-			if strings.Contains(to, "?") {
-				sep = "&"
-			}
-			to += sep + "erro=" + url.QueryEscape(err.Error())
+			to = withError(to, err.Error())
 		}
 		http.Redirect(w, r, to, http.StatusSeeOther)
 	}
 }
 
+// withError adds an error to the address a form goes back to. When the
+// address opens a dialog (#…-dialog), the error is shown inside it.
+func withError(to, msg string) string {
+	path, frag, _ := strings.Cut(to, "#")
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	path += sep + "erro=" + url.QueryEscape(msg)
+	if strings.HasSuffix(frag, "-dialog") {
+		return path + "&erro_em=" + url.QueryEscape(frag) + "#" + frag
+	}
+	if frag != "" {
+		return path + "#" + frag
+	}
+	return path
+}
+
 func (p *Panel) api(f func(*http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if !sameOrigin(r) && !p.fromAgent(r) {
+		if callerRefused(w, r) {
+			return
+		}
+		if !p.fromOwnPage(r) && !p.fromAgent(r) {
+			if sameOrigin(r) {
+				// The page, but without the token's session (it expired).
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": i18n.T("Recarregue a página e digite o token deste computador.")})
+				return
+			}
 			http.Error(w, "this API answers its own page and programs on this computer", http.StatusForbidden)
 			return
 		}
@@ -309,17 +456,56 @@ type layout struct {
 	OK       string
 	// App is set inside the desktop app, whose window has no address bar and
 	// opens links in the browser.
-	App        bool
+	App bool
+	// Language is the language the person picked, empty when the panel
+	// follows the system's.
+	Language   string
 	MCPProblem *PortProblem
 	Settings   HostSettings
 	Update     UpdateState
+	// PublicURL and InternalURL are the server's two addresses, for the
+	// card that shows them in Configurações.
+	PublicURL   string
+	InternalURL string
+	// InsecurePublic is set when the public address is http://, which the
+	// card of addresses warns about.
+	InsecurePublic bool
+	// DialogError is an error to show inside the dialog ErrorIn names (its
+	// id), which the page opens again, instead of at the top.
+	DialogError string
+	ErrorIn     string
+	// Release is set outside the desktop app, when the program knows its
+	// version: the page then says how to update instead of doing it.
+	Release *Release
+	// Remote is set when the page is seen from outside the server, signed in
+	// on its public address: it offers to sign out, and the steps that only
+	// work on the server itself say so.
+	Remote bool
+	// ServerMode is set for a page seen on the server mode's public
+	// address (the local listener stays as it always was), and PublicMCP is
+	// then the MCP's public address.
+	ServerMode bool
+	PublicMCP  string
+	// SupportEmail is where the logs go (brand.SupportEmail); empty, the
+	// logs dialog offers only the download.
+	SupportEmail string
+	// FeedbackEmail is where the feedback card's e-mails go
+	// (brand.FeedbackEmail); empty, the card is not shown.
+	FeedbackEmail string
+	// NumberChanged is set after another number was paired and the previous
+	// number's conversations were deleted, until the person has seen it.
+	NumberChanged bool
+	// Here is the page's path, where a form on every page comes back to.
+	Here string
 }
 
 // snapshot is what most pages need about the account, gathered once.
 type snapshot struct {
-	Account   wacli.Account
-	Name      string
-	Phone     string
+	Account wacli.Account
+	Name    string
+	Phone   string
+	// Label is the name the person gave this number, such as Trabalho.
+	Label     string
 	Sync      wacli.Status
 	SyncTone  string
 	SyncLabel string
@@ -343,6 +529,9 @@ type snapshot struct {
 	Endpoint      string
 	LogPath       string
 	InApp         bool
+	// Server is a page of the server mode, seen on its public address: the
+	// texts say "this server" instead of "this computer".
+	Server bool
 }
 
 type check struct {
@@ -355,8 +544,10 @@ type check struct {
 func (p *Panel) snapshot(ctx context.Context) snapshot {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	s := snapshot{Endpoint: p.endpoint(), LogPath: p.LogPath, InApp: p.Host != nil, Pairing: p.Supervisor.Pairing(), History: p.Server.HistoryStatus()}
+	s := snapshot{Endpoint: p.endpointFor(ctx), LogPath: p.LogPath, InApp: p.Host != nil, Pairing: p.Supervisor.Pairing(), History: p.Server.HistoryStatus()}
+	s.Server = p.PublicURL != "" && caller.From(ctx).Kind != caller.Local
 	s.Account, _ = p.Supervisor.Account(ctx)
+	s.Label, _ = p.State.Setting(ctx, account.LabelSetting)
 	s.Sync = p.Supervisor.Status()
 	s.Health = p.Server.Health(ctx, 0)
 	s.Activity = s.Health.Activity
@@ -364,7 +555,7 @@ func (p *Panel) snapshot(ctx context.Context) snapshot {
 	s.Gaps, _ = p.Index.Gaps(ctx, 10*time.Hour, 7*24*time.Hour, 20)
 	if s.Account.Authenticated {
 		s.Name = p.Index.OwnName(ctx, s.Account.JID)
-		s.Phone = formatPhone(s.Account.Phone)
+		s.Phone = account.FormatPhone(s.Account.Phone)
 	}
 	s.SyncTone, s.SyncLabel = syncLabel(s.Sync)
 	switch s.Sync.State {
@@ -434,7 +625,16 @@ func syncKey(s wacli.Status) string {
 }
 
 func (p *Panel) layout(r *http.Request, title, active string, s snapshot) layout {
-	l := layout{Title: title, Active: active, HealthTone: s.Tone, Error: r.URL.Query().Get("erro"), OK: r.URL.Query().Get("ok")}
+	l := layout{Title: title, Active: active, HealthTone: s.Tone, Error: r.URL.Query().Get("erro"), OK: r.URL.Query().Get("ok"), Language: p.chosenLanguage()}
+	// An error from a dialog's form is shown inside that dialog, which the
+	// address opens again, not at the top of the page.
+	if in := r.URL.Query().Get("erro_em"); in != "" && l.Error != "" {
+		l.DialogError, l.ErrorIn, l.Error = l.Error, in, ""
+	}
+	l.SupportEmail = brand.SupportEmail
+	l.FeedbackEmail = brand.FeedbackEmail
+	l.Here = r.URL.Path
+	l.NumberChanged = p.History != nil && p.History.Cleared(r.Context())
 	if s.Sync.State != "" {
 		l.LiveKey, l.LiveBusy = syncKey(s.Sync), settling(s.Sync) || s.Sync.State == "reconnecting"
 	}
@@ -445,6 +645,16 @@ func (p *Panel) layout(r *http.Request, title, active string, s snapshot) layout
 		l.App = true
 		l.Settings = p.Host.Settings()
 		l.Update = p.Host.Update()
+	} else if p.Release != nil {
+		l.Release = p.Release
+		l.Settings.Version, l.Settings.WacliVersion = p.Release.Version, p.Release.WacliVersion
+		l.Update = p.Release.Update()
+	}
+	l.Remote = caller.From(r.Context()).Kind != caller.Local
+	if p.PublicURL != "" && l.Remote {
+		l.ServerMode, l.PublicMCP = true, p.PublicURL+"/mcp"
+		l.PublicURL, l.InternalURL = p.PublicURL, p.InternalURL
+		l.InsecurePublic = public.Unencrypted(p.PublicURL)
 	}
 	return l
 }
@@ -452,103 +662,156 @@ func (p *Panel) layout(r *http.Request, title, active string, s snapshot) layout
 func syncLabel(s wacli.Status) (tone, label string) {
 	switch s.State {
 	case "connected":
-		return "ok", "Conectado"
+		return "ok", i18n.N("Conectado")
 	case "paused":
 		if s.PausedFor == "pairing" {
-			return "warn", "Conectando"
+			return "warn", i18n.N("Conectando")
 		}
-		return "warn", "Pausado por instantes"
+		return "warn", i18n.N("Pausado por instantes")
 	case "starting":
-		return "warn", "Carregando"
+		return "warn", i18n.N("Carregando")
 	case "reconnecting":
-		return "warn", "Reconectando"
+		return "warn", i18n.N("Reconectando")
 	case "not_paired":
-		return "off", "Não conectado"
+		return "off", i18n.N("Não conectado")
 	case "logged_out":
-		return "off", "Desconectado pelo WhatsApp"
+		return "off", i18n.N("Desconectado pelo WhatsApp")
 	}
-	return "off", "Parado"
+	return "off", i18n.N("Parado")
 }
 
-// describeCheck says each health check in Portuguese, from the report's own
-// data, so the panel does not show the model-facing English.
+// describeCheck says each health check in the person's language, from the
+// report's own data, so the panel does not show the model-facing English.
 func describeCheck(c mcp.Check, s snapshot) (string, string) {
+	title, text := describeCheckPT(c, s)
+	return i18n.T(title), text
+}
+
+// describeCheckPT is the check's title, still the Portuguese key, and its text
+// already in the person's language.
+func describeCheckPT(c mcp.Check, s snapshot) (string, string) {
 	a := s.Activity
 	switch c.Name {
 	case "daemon":
-		return "WhatsApp MCP", "Funcionando neste computador."
+		if s.Server {
+			return i18n.N("WhatsApp MCP"), i18n.T("Funcionando neste servidor.")
+		}
+		return i18n.N("WhatsApp MCP"), i18n.T("Funcionando neste computador.")
 	case "wacli":
 		if s.InApp {
-			return "Componente do WhatsApp", "A parte do app que conecta ao WhatsApp não respondeu. Reinstale o WhatsApp MCP."
+			return i18n.N("Componente do WhatsApp"), i18n.T("A parte do app que conecta ao WhatsApp não respondeu. Reinstale o WhatsApp MCP.")
 		}
-		return "Componente do WhatsApp", "O wacli não respondeu. Instale com brew install openclaw/tap/wacli."
+		return i18n.N("Componente do WhatsApp"), i18n.T("A parte que conecta ao WhatsApp não respondeu. Reinicie o WhatsApp MCP; se continuar, instale-o de novo.")
 	case "paired":
 		if c.Status == "ok" {
-			return "WhatsApp pareado", "Este computador é um dispositivo conectado da sua conta."
+			if s.Server {
+				return i18n.N("WhatsApp pareado"), i18n.T("Este servidor é um dispositivo conectado da sua conta.")
+			}
+			return i18n.N("WhatsApp pareado"), i18n.T("Este computador é um dispositivo conectado da sua conta.")
 		}
-		return "WhatsApp pareado", "Nenhuma conta conectada. Conecte o seu WhatsApp pelo QR code."
+		return i18n.N("WhatsApp pareado"), i18n.T("Nenhuma conta conectada. Conecte o seu WhatsApp pelo QR code.")
 	case "sync":
 		switch s.Sync.State {
 		case "connected":
 			if !s.Sync.Delegate {
-				return "Conexão", "Conectado e recebendo. O envio de mensagens fica pronto em instantes."
+				return i18n.N("Conexão"), i18n.T("Conectado e recebendo. O envio de mensagens fica pronto em instantes.")
 			}
-			return "Conexão", "Conectado ao WhatsApp e recebendo em tempo real."
+			return i18n.N("Conexão"), i18n.T("Conectado ao WhatsApp e recebendo em tempo real.")
 		case "paused":
-			return "Conexão", "Pausada por alguns segundos para " + pauseReason(s.Sync.PausedFor) + ". Volta sozinha."
+			return i18n.N("Conexão"), i18n.Tf("Pausada por alguns segundos para %s. Volta sozinha.", pauseReason(s.Sync.PausedFor))
 		case "starting":
-			return "Conexão", "Carregando."
+			return i18n.N("Conexão"), i18n.T("Carregando.")
 		case "reconnecting":
-			return "Conexão", "Reconectando ao WhatsApp. Confira a internet deste computador."
+			if s.Server {
+				return i18n.N("Conexão"), i18n.T("Reconectando ao WhatsApp. Confira a internet do servidor.")
+			}
+			return i18n.N("Conexão"), i18n.T("Reconectando ao WhatsApp. Confira a internet deste computador.")
 		case "not_paired":
-			return "Conexão", "Aguardando o WhatsApp ser conectado."
+			return i18n.N("Conexão"), i18n.T("Aguardando o WhatsApp ser conectado.")
 		case "logged_out":
-			return "Conexão", "O WhatsApp desconectou este computador. Conecte de novo pelo QR code."
+			if s.Server {
+				return i18n.N("Conexão"), i18n.T("O WhatsApp desconectou este servidor. Conecte de novo pelo QR code.")
+			}
+			return i18n.N("Conexão"), i18n.T("O WhatsApp desconectou este computador. Conecte de novo pelo QR code.")
 		}
-		text := "Parada"
-		if s.Sync.LastError != "" {
-			text += ": " + s.Sync.LastError
+		var text string
+		switch {
+		case s.Sync.LastError != "" && s.LogPath != "":
+			text = i18n.Tf("Parada: %s. Veja o log em %s.", s.Sync.LastError, s.LogPath)
+		case s.Sync.LastError != "":
+			text = i18n.Tf("Parada: %s.", s.Sync.LastError)
+		case s.LogPath != "":
+			text = i18n.Tf("Parada. Veja o log em %s.", s.LogPath)
+		default:
+			text = i18n.T("Parada.")
 		}
-		if s.LogPath != "" {
-			text += ". Veja o log em " + s.LogPath
-		}
-		return "Conexão", text + "."
+		return i18n.N("Conexão"), text
 	case "receiving":
 		if a.NewestIncoming == nil {
-			return "Recebendo mensagens", "Nenhuma mensagem guardada ainda. A primeira sincronização pode estar em andamento."
+			return i18n.N("Recebendo mensagens"), i18n.T("Nenhuma mensagem guardada ainda. A primeira sincronização pode estar em andamento.")
 		}
-		text := fmt.Sprintf("Última mensagem recebida %s; %d na última hora, %d em 24 horas.", relativeSince(*a.NewestIncoming), a.LastHour, a.LastDay)
+		text := i18n.Tf("Última mensagem recebida %s; %d na última hora, %d em 24 horas.", relativeSince(*a.NewestIncoming), a.LastHour, a.LastDay)
 		switch c.Status {
 		case "warn":
-			text += " Mais quieto que o normal: comum de madrugada. Para ter certeza, peça para alguém mandar uma mensagem."
+			text += " " + i18n.T("Mais quieto que o normal: comum de madrugada. Para ter certeza, peça para alguém mandar uma mensagem.")
 		case "fail":
-			text += " Um dia inteiro sem mensagens costuma indicar que não está recebendo."
+			text += " " + i18n.T("Um dia inteiro sem mensagens costuma indicar que não está recebendo.")
 		}
-		return "Recebendo mensagens", text
+		return i18n.N("Recebendo mensagens"), text
 	case "coverage":
 		if c.Status == "ok" {
-			return "Cobertura", "Sem lacunas nos últimos 7 dias."
+			return i18n.N("Cobertura"), i18n.T("Sem lacunas nos últimos 7 dias.")
 		}
-		return "Cobertura", "Houve períodos nos últimos 7 dias sem mensagem em nenhuma conversa, o rastro de um computador desligado."
+		if s.Server {
+			return i18n.N("Cobertura"), i18n.T("Houve períodos nos últimos 7 dias sem mensagem em nenhuma conversa, o rastro de um servidor desligado ou sem internet.")
+		}
+		return i18n.N("Cobertura"), i18n.T("Houve períodos nos últimos 7 dias sem mensagem em nenhuma conversa, o rastro de um computador desligado.")
 	case "history_request":
-		return "Pedido de histórico", "O último pedido de histórico falhou em algumas conversas. O celular precisa estar com internet."
+		return i18n.N("Pedido de histórico"), i18n.T("O último pedido de histórico falhou em algumas conversas. O celular precisa estar com internet.")
 	}
 	return c.Name, c.Detail
 }
 
 func pauseReason(r string) string {
 	if strings.HasPrefix(r, "history backfill") {
-		return "buscar histórico antigo no celular"
+		return i18n.T("buscar histórico antigo no celular")
 	}
-	reasons := map[string]string{"revoke message": "apagar uma mensagem", "check numbers": "verificar números", "profile picture": "buscar uma foto de perfil",
-		"group info": "atualizar um grupo", "logout": "desconectar", "pairing": "conectar o WhatsApp",
-		"archive chat": "arquivar uma conversa", "unarchive chat": "desarquivar uma conversa", "pin chat": "fixar uma conversa",
-		"unpin chat": "desafixar uma conversa", "mute chat": "silenciar uma conversa", "unmute chat": "reativar uma conversa"}
-	if v, ok := reasons[r]; ok {
-		return v
+	if v, ok := pauseReasons[r]; ok {
+		return i18n.T(v)
 	}
-	return "uma operação"
+	return i18n.T("uma operação")
 }
+
+// pairingErrors are the pairing's own errors, which wacli reports in
+// English, in the person's language; any other error is wacli's and shows as
+// it came.
+var pairingErrors = map[string]string{
+	"pairing took longer than 30 minutes and was stopped": i18n.N("a conexão levou mais de 30 minutos e foi interrompida"),
+	"wacli auth ended without pairing; try again":         i18n.N("a conexão terminou sem completar; tente de novo"),
+}
+
+// pairingError is what the page says when a pairing fails, as a whole
+// sentence. wacli is an inner part the person never ran: its own words (and
+// its advice to run a command) stay in the log, and anything the page does
+// not know becomes a plain "try again".
+func pairingError(err string) string {
+	switch pt, known := pairingErrors[err]; {
+	case err == "":
+		return ""
+	case strings.Contains(err, "QR code timed out"):
+		return i18n.T("O QR code expirou. Clique em Tentar de novo para gerar outro.")
+	case known:
+		return i18n.Tf("Não foi possível conectar: %s", i18n.T(pt))
+	}
+	return i18n.T("Não foi possível conectar agora. Clique em Tentar de novo.")
+}
+
+// pauseReasons says what wacli pauses for, completing "Pausada por alguns
+// segundos para …".
+var pauseReasons = map[string]string{"revoke message": i18n.N("apagar uma mensagem"), "check numbers": i18n.N("verificar números"), "profile picture": i18n.N("buscar uma foto de perfil"),
+	"group info": i18n.N("atualizar um grupo"), "logout": i18n.N("desconectar"), "pairing": i18n.N("conectar o WhatsApp"),
+	"archive chat": i18n.N("arquivar uma conversa"), "unarchive chat": i18n.N("desarquivar uma conversa"), "pin chat": i18n.N("fixar uma conversa"),
+	"unpin chat": i18n.N("desafixar uma conversa"), "mute chat": i18n.N("silenciar uma conversa"), "unmute chat": i18n.N("reativar uma conversa")}
 
 // ---- the setup flow ----
 
@@ -572,7 +835,7 @@ func (p *Panel) setupStep(ctx context.Context, s snapshot) int {
 }
 
 func steps(now int) []wizardStep {
-	labels := []string{"WhatsApp", "Ferramenta de IA"}
+	labels := []string{i18n.N("WhatsApp"), i18n.N("Ferramenta de IA")}
 	out := make([]wizardStep, len(labels))
 	for i, l := range labels {
 		st := "todo"
@@ -602,7 +865,7 @@ func (p *Panel) instalacao(w http.ResponseWriter, r *http.Request) (string, any)
 			live++
 		}
 	}
-	l := p.layout(r, "Instalação", "", s)
+	l := p.layout(r, i18n.N("Instalação"), "", s)
 	// Setting up is not a problem to be alarmed about, and the wizard follows
 	// the pairing on its own.
 	l.HealthTone, l.LiveKey = "", ""
@@ -655,7 +918,8 @@ func (p *Panel) conectar(w http.ResponseWriter, r *http.Request) (string, any) {
 		LastUse     time.Time
 		Prompts     []string
 		Newcomer    bool
-	}{p.layout(r, "Conectar", "conectar", s), s, set, conns, live, last, suggestedPrompts, p.newcomer(r.Context(), time.Now())}
+		ListBack    string
+	}{p.layout(r, i18n.N("Conectar"), "conectar", s), s, set, conns, live, last, suggestedPrompts, p.newcomer(r.Context(), time.Now()), ""}
 }
 
 // newcomerDays is how long the first page keeps its examples, counted from
@@ -676,12 +940,61 @@ func (p *Panel) newcomer(ctx context.Context, now time.Time) bool {
 	return !first.IsZero() && now.Sub(first) < newcomerDays*24*time.Hour
 }
 
+// ajudaPage is Ajuda: the suggested prompts and where voice notes are
+// transcribed right now.
+type ajudaPage struct {
+	layout
+	Prompts []string
+	ASR     ajudaASR
+}
+
+// ajudaASR is the transcription as Ajuda says it: the place in use, in one
+// sentence, and the one button that changes it, in Configurações.
+type ajudaASR struct {
+	Line   string
+	Action string
+	Href   string
+}
+
 func (p *Panel) ajuda(w http.ResponseWriter, r *http.Request) (string, any) {
 	s := p.snapshot(r.Context())
-	return "ajuda", struct {
-		layout
-		Prompts []string
-	}{p.layout(r, "Ajuda", "ajuda", s), suggestedPrompts}
+	var st localasr.Status
+	set := localasr.Settings{Mode: localasr.ModeLocal}
+	if asr := p.Server.ASR(); asr != nil {
+		st, set = asr.Status(), asr.Settings()
+	}
+	return "ajuda", ajudaPage{p.layout(r, i18n.N("Ajuda"), "ajuda", s), suggestedPrompts, ajudaASROf(set, st, p.serverPage(r))}
+}
+
+func ajudaASROf(s localasr.Settings, st localasr.Status, serverMode bool) ajudaASR {
+	v := ajudaASR{Action: i18n.T("Trocar onde transcrever"), Href: "/configuracoes#asr-dialog"}
+	switch {
+	case s.Mode == localasr.ModeOpenAI:
+		v.Line = i18n.T("Os áudios vão para a OpenAI.")
+	case s.Mode == localasr.ModeRemote:
+		host := s.URL
+		if u, err := url.Parse(s.URL); err == nil && u.Host != "" {
+			host = u.Host
+		}
+		v.Line = i18n.Tf("Os áudios vão para o servidor de transcrição em %s.", host)
+	case st.Unavailable != "":
+		v.Line = i18n.T("O programa de transcrição não abriu neste computador. Instale a transcrição de novo para baixá-lo outra vez.")
+		v.Action, v.Href = i18n.T("Instalar a transcrição"), "/configuracoes#transcricao"
+	case st.Ready && serverMode:
+		v.Line = i18n.T("Os áudios são transcritos neste servidor, sem sair dele.")
+	case st.Ready:
+		v.Line = i18n.T("Os áudios são transcritos neste computador, sem sair dele.")
+	case st.Supported:
+		v.Line = i18n.T("A transcrição ainda não está instalada.")
+		v.Action, v.Href = i18n.T("Instalar a transcrição"), "/configuracoes#transcricao"
+	default:
+		v.Line = i18n.T("A transcrição ainda não está disponível para este sistema.")
+	}
+	if s.FromEnv && v.Href == "/configuracoes#asr-dialog" {
+		// Set at installation: the settings say so, there is nothing to switch.
+		v.Action, v.Href = i18n.T("Abrir as configurações de transcrição"), "/configuracoes#transcricao"
+	}
+	return v
 }
 
 // guide is an AI tool the connect flow walks through.
@@ -699,17 +1012,36 @@ type guide struct {
 }
 
 var guides = []guide{
-	{"claude-desktop", "Claude Desktop", "Chat e Cowork, no app do Claude para computador.", "claude", "claude-ai",
-		"Conectar o Claude Desktop", "o Claude Desktop", "Claude Desktop conectado"},
-	{"claude-code", "Claude Code", "No terminal ou no editor de código.", "claude-code", "claude-code",
-		"Conectar o Claude Code", "o Claude Code", "Claude Code conectado"},
-	{"codex", "ChatGPT / Codex", "O Codex no app do ChatGPT, no app do Codex, no terminal ou no editor.", "openai", codexClient,
-		"Conectar o ChatGPT / Codex", "o Codex", "Codex conectado"},
-	{"cursor", "Cursor", "O editor de código com IA.", "cursor", cursorClient,
-		"Conectar o Cursor", "o Cursor", "Cursor conectado"},
-	{"outra", "Outra ferramenta", "Windsurf e outras que aceitem MCP.", "grid", "",
-		"Conectar outra ferramenta", "a ferramenta", "Ferramenta conectada"},
+	{"claude-desktop", i18n.N("Claude Desktop"), i18n.N("Chat e Cowork, no app do Claude para computador."), "claude", "claude-ai",
+		i18n.N("Conectar o Claude Desktop"), i18n.N("o Claude Desktop"), i18n.N("Claude Desktop conectado")},
+	{"claude-code", i18n.N("Claude Code"), i18n.N("No terminal ou no editor de código."), "claude-code", "claude-code",
+		i18n.N("Conectar o Claude Code"), i18n.N("o Claude Code"), i18n.N("Claude Code conectado")},
+	{"codex", i18n.N("ChatGPT / Codex"), i18n.N("O Codex no app do ChatGPT, no app do Codex, no terminal ou no editor."), "openai", codexClient,
+		i18n.N("Conectar o ChatGPT / Codex"), i18n.N("o Codex"), i18n.N("Codex conectado")},
+	{"cursor", i18n.N("Grok Build"), i18n.N("O app de IA para programar da xAI."), "cursor", cursorClient,
+		i18n.N("Conectar o Grok Build"), i18n.N("o Grok Build"), i18n.N("Grok Build conectado")},
+	{"antigravity", i18n.N("Antigravity"), i18n.N("O app de IA para programar do Google."), "antigravity", antigravityClient,
+		i18n.N("Conectar o Antigravity"), i18n.N("o Antigravity"), i18n.N("Antigravity conectado")},
+	{"outra", i18n.N("Outra ferramenta"), i18n.N("Windsurf e outras que aceitem MCP."), "grid", "",
+		i18n.N("Conectar outra ferramenta"), i18n.N("a ferramenta"), i18n.N("Ferramenta conectada")},
 }
+
+// SignsIn is whether the tool, on another computer, reaches the server mode
+// by its login (the panel's password, in the browser) rather than a key: only
+// the Claude connector. Every other tool chooses in the flow's first step
+// between the panel's password and a key made right there (MaySignIn).
+func (g guide) SignsIn() bool { return g.Key == "claude-desktop" }
+
+// MaySignIn is a tool that can sign in instead of using a key: the first step
+// asks how it comes in ("Com a senha do painel", checked, or "Com uma
+// chave"), and the next one shows the command, the file's entry or the text
+// for that way. Every tool but the Claude connector (which only signs in):
+// Claude Code and Codex sign in with this app's login (dynamic registration,
+// a loopback return address), Grok Build and Antigravity say they do the
+// standard MCP sign-in too, and so may any other tool. The key stays as the
+// way back when no page opens (Bruno's call, 2026-12-06: the panel's
+// password first, for every tool).
+func (g guide) MaySignIn() bool { return !g.SignsIn() }
 
 // toolChoice is a guide with where its tool stands: live, configured or "".
 type toolChoice struct {
@@ -750,7 +1082,7 @@ func (p *Panel) connectChoose(w http.ResponseWriter, r *http.Request) (string, a
 		return "", nil
 	}
 	conns := p.connections(r.Context(), p.setup(r.Context()))
-	l := p.layout(r, "Conectar ferramenta de IA", "conectar", s)
+	l := p.layout(r, i18n.N("Conectar ferramenta de IA"), "conectar", s)
 	l.LiveKey = ""
 	return "conectarescolha", struct {
 		layout
@@ -779,16 +1111,18 @@ func (p *Panel) connectTool(w http.ResponseWriter, r *http.Request) (string, any
 	}
 	set := p.setup(r.Context())
 	conns := p.connections(r.Context(), set)
-	// Any other tool is one that was not here when the page was made.
-	var known []string
-	if seen, err := p.State.Clients(r.Context()); err == nil {
-		for _, c := range seen {
-			known = append(known, c.Name)
-		}
-	}
 	l := p.layout(r, g.Title, "conectar", s)
 	l.LiveKey = ""
 	live := toolState(g, conns) == "live"
+	// The wait ended on a row (apiWait), which may not say this tool's name:
+	// a login under a name no tool is known by.
+	done := false
+	if r.URL.Query().Get("conectado") == "1" {
+		done = live
+		for _, c := range conns {
+			done = done || (c.ID == r.URL.Query().Get("via") && c.Live)
+		}
+	}
 	return "conectarferramenta", struct {
 		layout
 		Tool  guide
@@ -798,10 +1132,9 @@ func (p *Panel) connectTool(w http.ResponseWriter, r *http.Request) (string, any
 		// good news then, and the way back.
 		Done         bool
 		InSetup      bool
-		Known        string
 		Since        int64
 		Verification string
-	}{l, g, set, live, live && r.URL.Query().Get("conectado") == "1", step == 2, strings.Join(known, " "), time.Now().Unix(), verificationPrompt}
+	}{l, g, set, live, done, step == 2, time.Now().Unix(), verificationPrompt}
 }
 
 func (p *Panel) whatsapp(w http.ResponseWriter, r *http.Request) (string, any) {
@@ -813,7 +1146,7 @@ func (p *Panel) whatsapp(w http.ResponseWriter, r *http.Request) (string, any) {
 	return "whatsapp", struct {
 		layout
 		snapshot
-	}{p.layout(r, "WhatsApp", "whatsapp", s), s}
+	}{p.layout(r, i18n.N("WhatsApp"), "whatsapp", s), s}
 }
 
 func (p *Panel) status(w http.ResponseWriter, r *http.Request) (string, any) {
@@ -821,7 +1154,7 @@ func (p *Panel) status(w http.ResponseWriter, r *http.Request) (string, any) {
 	return "status", struct {
 		layout
 		snapshot
-	}{p.layout(r, "Status", "status", s), s}
+	}{p.layout(r, i18n.N("Status"), "status", s), s}
 }
 
 // configuracoes is the settings page. Appearance and audio transcription are
@@ -829,19 +1162,128 @@ func (p *Panel) status(w http.ResponseWriter, r *http.Request) (string, any) {
 func (p *Panel) configuracoes(w http.ResponseWriter, r *http.Request) (string, any) {
 	s := p.snapshot(r.Context())
 	var local localasr.Status
+	asrView := transcriptionView{Mode: localasr.ModeLocal, OpenAIModels: localasr.OpenAIModels}
 	if asr := p.Server.ASR(); asr != nil {
+		// The page opening is when the engine is tested again: one that
+		// failed for a reason now gone is seen working again.
+		asr.Recheck()
 		local = asr.Status()
+		asrView = viewOf(asr.Settings(), p.DataDir)
 	}
+	asrView.Ctx = contextOf(asrView.settings, p.serverPage(r))
 	total, corrected, _ := p.State.TranscriptCount(r.Context())
+	set := p.setup(r.Context())
+	var access accessCard
+	if p.PublicURL == "" {
+		access = p.accessCard(r.Context(), set)
+	}
 	return "configuracoes", struct {
 		layout
 		Setup       setup
 		Port        int
 		PortChanged bool
 		Local       localasr.Status
+		ASR         transcriptionView
 		Total       int
 		Corrected   int
-	}{p.layout(r, "Configurações", "configuracoes", s), p.setup(r.Context()), portOf(p.endpoint()), r.URL.Query().Get("porta") == "1", local, total, corrected}
+		Access      accessCard
+	}{p.layout(r, i18n.N("Configurações"), "configuracoes", s), set, portOf(p.endpoint()), r.URL.Query().Get("porta") == "1", local,
+		asrView, total, corrected, access}
+}
+
+// transcriptionView is the transcription mode as the settings page shows
+// it, without the token or the key: what each mode keeps, so switching
+// between them shows what is there.
+type transcriptionView struct {
+	Mode           string
+	Offsite        bool
+	FromEnv        bool
+	URL            string // where voice notes go, in the mode in use
+	RemoteURL      string
+	RemoteModel    string
+	HasRemoteToken bool
+	OpenAIModel    string
+	HasOpenAIKey   bool
+	OpenAIModels   []string
+	// Ctx is the conversation context sent with each voice note.
+	Ctx      contextView
+	settings localasr.Settings
+}
+
+// contextView is the conversation context as the card and its dialog say
+// it: the level in use, the card's line (Leaves when that text goes to
+// another computer or to OpenAI, said as a notice) and where it goes.
+type contextView struct {
+	Level   string `json:"level"`
+	FromEnv bool   `json:"from_env"`
+	Line    string `json:"line"`
+	Leaves  bool   `json:"leaves"`
+	Where   string `json:"where"`
+	// Offsite says voice notes go to a server or to OpenAI: only then is the
+	// context a choice, and the card shows it.
+	Offsite bool `json:"offsite"`
+}
+
+func contextOf(s localasr.Settings, serverMode bool) contextView {
+	v := contextView{Level: s.ContextLevel(), FromEnv: s.ContextFromEnv, Offsite: s.Offsite()}
+	stays, leaves := i18n.T("Nada sai deste computador."), i18n.T("Esse texto sai do computador.")
+	v.Where = i18n.T("Vai junto com o áudio para este computador, onde ele é transcrito.")
+	if serverMode {
+		stays, leaves = i18n.T("Nada sai deste servidor."), i18n.T("Esse texto sai do servidor.")
+		v.Where = i18n.T("Vai junto com o áudio para este servidor, onde ele é transcrito.")
+	}
+	switch s.Mode {
+	case localasr.ModeOpenAI:
+		v.Where = i18n.T("Vai junto com o áudio para a OpenAI.")
+	case localasr.ModeRemote:
+		v.Where = i18n.T("Vai junto com o áudio para o servidor de transcrição.")
+	}
+	var line string
+	switch v.Level {
+	case localasr.ContextNone:
+		v.Line = i18n.T("Só o áudio vai para a transcrição, sem nada da conversa.")
+		return v
+	case localasr.ContextNames:
+		switch s.Mode {
+		case localasr.ModeOpenAI:
+			line = i18n.T("O nome da conversa e os das pessoas vão junto com o áudio para a OpenAI.")
+		case localasr.ModeRemote:
+			line = i18n.T("O nome da conversa e os das pessoas vão junto com o áudio para o servidor de transcrição.")
+		default:
+			line = i18n.T("O nome da conversa e os das pessoas vão junto com o áudio, para acertar os nomes.")
+		}
+	default:
+		switch s.Mode {
+		case localasr.ModeOpenAI:
+			line = i18n.T("O nome da conversa, os das pessoas e as últimas mensagens vão junto com o áudio para a OpenAI.")
+		case localasr.ModeRemote:
+			line = i18n.T("O nome da conversa, os das pessoas e as últimas mensagens vão junto com o áudio para o servidor de transcrição.")
+		default:
+			line = i18n.T("O nome da conversa, os das pessoas e as últimas mensagens vão junto com o áudio.")
+		}
+	}
+	if s.Offsite() {
+		v.Line, v.Leaves = line+" "+leaves, true
+	} else {
+		v.Line = line + " " + stays
+	}
+	return v
+}
+
+// serverPage says the page is the server mode's, seen through its public
+// address, where "this computer" is said "this server".
+func (p *Panel) serverPage(r *http.Request) bool {
+	return p.PublicURL != "" && caller.From(r.Context()).Kind != caller.Local
+}
+
+func viewOf(s localasr.Settings, dataDir string) transcriptionView {
+	v := transcriptionView{Mode: s.Mode, Offsite: s.Offsite(), FromEnv: s.FromEnv, URL: s.URL, OpenAIModels: localasr.OpenAIModels, settings: s}
+	if c, err := appconfig.Load(dataDir); err == nil && c.Transcription != nil && !s.FromEnv {
+		t := c.Transcription
+		v.RemoteURL, v.RemoteModel, v.HasRemoteToken = t.RemoteURL, t.RemoteModel, t.RemoteToken != ""
+		v.OpenAIModel, v.HasOpenAIKey = t.OpenAIModel, t.OpenAIKey != ""
+	}
+	return v
 }
 
 func (p *Panel) apiASR(r *http.Request) (any, error) {
@@ -849,13 +1291,122 @@ func (p *Panel) apiASR(r *http.Request) (any, error) {
 	if asr == nil {
 		return localasr.Status{}, nil
 	}
-	return map[string]any{"status": asr.Status()}, nil
+	out := map[string]any{"status": asr.Status(), "backend": asr.Backend(), "mode": asr.Settings().Mode}
+	if r.URL.Query().Get("remote") == "1" {
+		out["remote"] = asr.RemoteStatus(r.Context(), true)
+	}
+	return out, nil
+}
+
+// apiASRRemote keeps the transcription mode, with the address, token and
+// model of a remote server or the key and model for OpenAI, and checks it at
+// once. An empty token or key keeps the one kept.
+func (p *Panel) apiASRRemote(r *http.Request) (any, error) {
+	asr := p.Server.ASR()
+	if asr == nil {
+		return nil, userError{i18n.T("a transcrição local não está disponível")}
+	}
+	var body struct {
+		Mode  string `json:"mode"`
+		URL   string `json:"url"`
+		Token string `json:"token"`
+		Model string `json:"model"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		log.Printf("transcription: the setting did not read: %v", err)
+		return nil, userError{i18n.T("Não foi possível salvar agora. Tente de novo.")}
+	}
+	if body.Mode == "" { // 1.9.0-beta's page: an address or none
+		body.Mode = localasr.ModeLocal
+		if strings.TrimSpace(body.URL) != "" {
+			body.Mode = localasr.ModeRemote
+		}
+	}
+	if err := asr.Configure(localasr.Change{Mode: body.Mode, URL: body.URL, Token: body.Token, Model: body.Model}); err != nil {
+		if errors.Is(err, localasr.ErrFromEnv) {
+			return nil, userError{i18n.T("A transcrição foi definida na instalação e não pode ser trocada por aqui.")}
+		}
+		// What the person can fix is said as it is; anything else (a mode
+		// this page does not know, a config.json that cannot be written)
+		// only goes to the log.
+		switch {
+		case errors.Is(err, localasr.ErrNoOpenAIKey):
+			return nil, userError{i18n.T("Cole a chave da API da OpenAI no campo Chave da API.")}
+		case errors.Is(err, localasr.ErrNoServerURL):
+			return nil, userError{i18n.T("Escreva o endereço do servidor de transcrição.")}
+		case errors.Is(err, localasr.ErrBadServerURL):
+			return nil, userError{i18n.T("Escreva o endereço completo do servidor, como https://transcricao.exemplo.com.")}
+		}
+		var input localasr.InputError
+		if errors.As(err, &input) {
+			return nil, userError{input.Error()}
+		}
+		log.Printf("transcription: the setting was not saved: %v", err)
+		return nil, userError{i18n.T("Não foi possível salvar agora. Tente de novo.")}
+	}
+	st := asr.RemoteStatus(r.Context(), true)
+	if st.Error != "" { // the page says it in its own words; the original goes to the log
+		log.Printf("transcription: %s", st.Error)
+	}
+	return map[string]any{"mode": asr.Settings().Mode, "remote": st, "backend": asr.Backend(), "status": asr.Status(),
+		"context": contextOf(asr.Settings(), p.serverPage(r))}, nil
+}
+
+// saveContext keeps how much of the conversation goes with each voice note
+// to the transcription: none, names or messages. It is the form of a page
+// without scripts; apiASRContext is the same for the page's script.
+func (p *Panel) saveContext(r *http.Request) (string, error) {
+	const back = "/configuracoes#transcricao"
+	if inDialog, err := p.setContext(r.FormValue("context")); err != nil {
+		if inDialog {
+			return "/configuracoes#asr-contexto-dialog", err
+		}
+		return back, err
+	}
+	return back, nil
+}
+
+// apiASRContext saves the context and answers with what the card shows of
+// it, which the script puts in place without loading the page again.
+func (p *Panel) apiASRContext(r *http.Request) (any, error) {
+	var body struct {
+		Context string `json:"context"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if _, err := p.setContext(body.Context); err != nil {
+		return nil, err
+	}
+	return contextOf(p.Server.ASR().Settings(), p.serverPage(r)), nil
+}
+
+// setContext keeps the context's level; inDialog says whether the error
+// belongs in the dialog, where the person can choose again.
+func (p *Panel) setContext(value string) (inDialog bool, err error) {
+	asr := p.Server.ASR()
+	if asr == nil {
+		return false, userError{i18n.T("a transcrição local não está disponível")}
+	}
+	level, ok := localasr.ParseContext(value)
+	if !ok {
+		return true, userError{i18n.T("Escolha o que vai junto com o áudio.")}
+	}
+	if err := asr.SetContext(level); err != nil {
+		if errors.Is(err, localasr.ErrContextFromEnv) {
+			return false, userError{i18n.T("O contexto da conversa foi definido na instalação e não pode ser trocado por aqui.")}
+		}
+		if errors.Is(err, localasr.ErrContextLocal) {
+			return false, userError{i18n.T("Transcrevendo aqui, vão sempre só os nomes. O contexto da conversa só se escolhe para um servidor compatível com a OpenAI ou para a OpenAI.")}
+		}
+		log.Printf("transcription: the context was not saved: %v", err)
+		return true, userError{i18n.T("Não foi possível salvar agora. Tente de novo.")}
+	}
+	return false, nil
 }
 
 func (p *Panel) apiASRInstall(r *http.Request) (any, error) {
 	asr := p.Server.ASR()
 	if asr == nil {
-		return nil, userError{"a transcrição local não está disponível"}
+		return nil, userError{i18n.T("a transcrição local não está disponível")}
 	}
 	if err := asr.StartInstall(); err != nil && !errors.Is(err, localasr.ErrInstalling) {
 		return nil, err
@@ -870,7 +1421,7 @@ func (p *Panel) funcoes(w http.ResponseWriter, r *http.Request) (string, any) {
 		layout
 		Tools []mcp.Tool
 		Count int
-	}{p.layout(r, "Funções", "funcoes", s), tools, len(tools)}
+	}{p.layout(r, i18n.N("Funções"), "funcoes", s), tools, len(tools)}
 }
 
 func (p *Panel) receitas(w http.ResponseWriter, r *http.Request) (string, any) {
@@ -878,7 +1429,7 @@ func (p *Panel) receitas(w http.ResponseWriter, r *http.Request) (string, any) {
 	return "receitas", struct {
 		layout
 		Recipes []recipe
-	}{p.layout(r, "Receitas", "receitas", s), recipeBook()}
+	}{p.layout(r, i18n.N("Receitas"), "receitas", s), recipeBook(s.Server)}
 }
 
 func (p *Panel) logout(r *http.Request) (string, error) {
@@ -891,12 +1442,46 @@ func (p *Panel) logout(r *http.Request) (string, error) {
 	return "/instalacao", nil
 }
 
+// historySeen hides the note that another number's pairing deleted the
+// previous number's conversations.
+func (p *Panel) historySeen(r *http.Request) (string, error) {
+	to := backTo(r)
+	if p.History != nil {
+		if err := p.History.Seen(r.Context()); err != nil {
+			slog.Warn("could not hide the note about the previous number", "error", err)
+		}
+	}
+	return to, nil
+}
+
+// backTo is the page a form was sent from, on this panel, or the first one.
+func backTo(r *http.Request) string {
+	if to := r.FormValue("back"); strings.HasPrefix(to, "/") && !strings.HasPrefix(to, "//") {
+		return to
+	}
+	return "/"
+}
+
+// nameNumber gives the WhatsApp number a short name, such as Pessoal or
+// Trabalho; an empty one clears it.
+func (p *Panel) nameNumber(r *http.Request) (string, error) {
+	label := account.CleanLabel(r.FormValue("label"))
+	if err := p.State.SetSetting(r.Context(), account.LabelSetting, label); err != nil {
+		return "/whatsapp", err
+	}
+	ok := i18n.T("Nome do número salvo.")
+	if label == "" {
+		ok = i18n.T("Nome do número removido.")
+	}
+	return "/whatsapp?ok=" + url.QueryEscape(ok), nil
+}
+
 // renameConnection names another tool's connection as the person calls it;
 // an empty name brings back the one the tool gave.
 func (p *Panel) renameConnection(r *http.Request) (string, error) {
 	name, ok := strings.CutPrefix(r.FormValue("client"), "client:")
 	if !ok || name == "" {
-		return "/", userError{"só dá para renomear a conexão de outra ferramenta"}
+		return "/", userError{i18n.T("só dá para renomear a conexão de outra ferramenta")}
 	}
 	label := strings.Join(strings.Fields(r.FormValue("name")), " ")
 	if runes := []rune(label); len(runes) > 40 {
@@ -908,46 +1493,11 @@ func (p *Panel) renameConnection(r *http.Request) (string, error) {
 	return "/", p.State.SetSetting(r.Context(), clientLabel+name, label)
 }
 
-func (p *Panel) removeConnection(r *http.Request) (string, error) {
-	key := r.FormValue("client")
-	var err error
-	switch {
-	case key == "claude-desktop":
-		err = p.removeClaudeDesktop()
-		_ = p.State.ForgetClient(r.Context(), "claude-ai")
-	case key == "claude-code":
-		err = p.removeClaudeCode(r.Context())
-		_ = p.State.ForgetClient(r.Context(), "claude-code")
-	case key == "codex" || key == "cursor":
-		prefix := codexClient
-		if key == "codex" {
-			err = p.removeCodex(r.Context())
-		} else {
-			err, prefix = p.removeCursor(), cursorClient
-		}
-		if seen, e := p.State.Clients(r.Context()); e == nil {
-			for _, c := range seen {
-				if strings.HasPrefix(c.Name, prefix) {
-					_ = p.State.ForgetClient(r.Context(), c.Name)
-				}
-			}
-		}
-	case strings.HasPrefix(key, "client:"):
-		name := strings.TrimPrefix(key, "client:")
-		err = p.State.ForgetClient(r.Context(), name)
-		_ = p.State.SetSetting(r.Context(), clientLabel+name, "")
-	}
-	if err != nil {
-		return "/", err
-	}
-	return "/", nil
-}
-
 // ---- API ----
 
 func (p *Panel) apiState(r *http.Request) (any, error) {
 	s := p.snapshot(r.Context())
-	set := setup{Desktop: p.desktopInfo(), Code: p.code.info, Codex: p.codex.info, Cursor: p.cursorInfo()}
+	set := setup{Desktop: p.desktopInfo(), Code: p.code.info, Codex: p.codex.info, Cursor: p.cursorInfo(), Antigravity: p.antigravityInfo()}
 	live := 0
 	for _, c := range p.connections(r.Context(), set) {
 		if c.Live {
@@ -964,7 +1514,8 @@ func (p *Panel) apiState(r *http.Request) (any, error) {
 		"arriving": s.Arriving, "arriving_count": s.ArrivingCount,
 		"account": s.Account, "name": s.Name, "phone": s.Phone,
 		"sync": sync, "pairing": s.Pairing, "health": s.Health,
-		"history": s.History, "clients_live": live, "clients": clients, "endpoint": p.endpoint(), "version": mcp.Version,
+		"history": s.History, "clients_live": live, "clients": clients, "endpoint": p.endpointFor(r.Context()), "version": mcp.Version,
+		"pairing_error": pairingError(s.Pairing.Error),
 	}, nil
 }
 
@@ -986,6 +1537,9 @@ func (p *Panel) apiChats(r *http.Request) (any, error) {
 	}
 	if chats == nil {
 		chats = []index.ChatPreview{}
+	}
+	for i := range chats {
+		chats[i].Name = index.ShownName(chats[i].Name)
 	}
 	return map[string]any{"chats": chats, "history": p.Server.HistoryStatus()}, nil
 }
@@ -1026,7 +1580,10 @@ func (p *Panel) apiHistory(r *http.Request) (any, error) {
 	}
 	job, started, err := p.Server.RequestHistory(r.Context(), body.ChatJID, 50, rounds, recentChats)
 	if err != nil {
-		return nil, userError{"não há de onde partir: a busca começa pela mensagem mais antiga que este computador já tem"}
+		if p.serverPage(r) {
+			return nil, userError{i18n.T("não há de onde partir: a busca começa pela mensagem mais antiga que este servidor já tem")}
+		}
+		return nil, userError{i18n.T("não há de onde partir: a busca começa pela mensagem mais antiga que este computador já tem")}
 	}
 	return map[string]any{"started": started, "job": job}, nil
 }
@@ -1038,7 +1595,10 @@ func (p *Panel) apiPair(r *http.Request) (any, error) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	account, _ := p.Supervisor.Account(r.Context())
 	if account.Authenticated {
-		return nil, userError{"este computador já está conectado a um WhatsApp; desconecte antes de conectar outro"}
+		if p.serverPage(r) {
+			return nil, userError{i18n.T("este servidor já está conectado a um WhatsApp; desconecte antes de conectar outro")}
+		}
+		return nil, userError{i18n.T("este computador já está conectado a um WhatsApp; desconecte antes de conectar outro")}
 	}
 	phone := strings.Map(func(r rune) rune {
 		if unicode.IsDigit(r) {
@@ -1047,7 +1607,7 @@ func (p *Panel) apiPair(r *http.Request) (any, error) {
 		return -1
 	}, body.Phone)
 	if body.Phone != "" && (len(phone) < 8 || len(phone) > 15) {
-		return nil, userError{"informe o número com DDI e DDD, por exemplo +55 11 91234-5678"}
+		return nil, userError{i18n.T("informe o número com DDI e DDD, por exemplo +55 11 91234-5678")}
 	}
 	// A code asked for while a QR code (or a code for another number) is up
 	// takes its place; a QR code never replaces a pairing under way, so a
@@ -1058,32 +1618,62 @@ func (p *Panel) apiPair(r *http.Request) (any, error) {
 	if err := p.Supervisor.StartPairing(phone); err != nil && !errors.Is(err, wacli.ErrPairingRunning) {
 		return nil, err
 	}
-	return p.Supervisor.Pairing(), nil
+	return p.pairResponse(r.Context()), nil
+}
+
+// pairResponse is the pairing as the API gives it: with the QR code's text
+// and image while there is one.
+func (p *Panel) pairResponse(ctx context.Context) any {
+	pairing := p.Supervisor.Pairing()
+	out := struct {
+		wacli.Pairing
+		QR    string `json:"qr,omitempty"`
+		QRPNG string `json:"qr_png,omitempty"`
+	}{Pairing: pairing}
+	if pairing.State == "qr" {
+		out.QR, out.QRPNG = pairing.QR, p.qrURL(ctx)
+	}
+	return out
 }
 
 func (p *Panel) apiCancelPair(r *http.Request) (any, error) {
 	p.Supervisor.CancelPairing()
-	return p.Supervisor.Pairing(), nil
+	return p.pairResponse(r.Context()), nil
+}
+
+// apiLogout unlinks this computer from WhatsApp, as the WhatsApp tab's
+// button does.
+func (p *Panel) apiLogout(r *http.Request) (any, error) {
+	if _, err := p.logout(r); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, nil
 }
 
 func (p *Panel) apiAddClient(r *http.Request) (any, error) {
 	var body struct {
-		Replace bool `json:"replace"`
+		Replace bool   `json:"replace"`
+		Access  string `json:"access"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	var err error
-	switch r.PathValue("client") {
-	case "claude-code":
-		err = p.addClaudeCode(r.Context(), body.Replace)
-	case "claude-desktop":
-		err = p.addClaudeDesktop(body.Replace)
-	case "codex":
-		err = p.addCodex(r.Context(), body.Replace)
-	case "cursor":
-		err = p.addCursor(body.Replace)
-	default:
-		return nil, userError{"cliente desconhecido"}
+	tool := r.PathValue("client")
+	if toolTitle(tool) == "" {
+		return nil, userError{i18n.T("cliente desconhecido")}
 	}
+	// Without a choice (the port's "Atualizar agora"), the tool keeps the
+	// access it had.
+	readOnly := body.Access == "read"
+	if body.Access == "" {
+		if keys, err := p.State.LocalKeys(r.Context()); err == nil {
+			for _, k := range keys {
+				if k.Tool == tool {
+					readOnly = k.ReadOnly
+					break
+				}
+			}
+		}
+	}
+	reopened, err := p.configureTool(r.Context(), tool, readOnly, body.Replace, true)
 	var conflict errConflict
 	if errors.As(err, &conflict) {
 		// Not a failure: a question for the person, which the page asks.
@@ -1092,11 +1682,85 @@ func (p *Panel) apiAddClient(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]bool{"ok": true}, nil
+	// Read back what was written: the page says it is in only when it is.
+	where, ok := p.configuredIn(r.Context(), tool)
+	if !ok {
+		return nil, userError{i18n.T("a configuração foi gravada, mas ao ler de novo o WhatsApp não aparece nela; tente de novo ou configure à mão")}
+	}
+	return map[string]any{"ok": true, "where": where, "reopened": reopened}, nil
+}
+
+// toolTitle is the name of a tool the panel configures, or "".
+func toolTitle(tool string) string {
+	return map[string]string{"claude-desktop": "Claude Desktop", "claude-code": "Claude Code", "codex": "Codex", "cursor": "Grok Build", "antigravity": "Antigravity"}[tool]
+}
+
+// configureTool writes this WhatsApp into a tool's configuration with a key
+// of its own, made now with the access chosen: the key before, if any, is
+// cut, and the tool's uses without a key leave the list, since the tool
+// comes back with the key once restarted. reopen lets Claude Desktop be
+// closed and opened again by the panel.
+func (p *Panel) configureTool(ctx context.Context, tool string, readOnly, replace, reopen bool) (bool, error) {
+	key, k, err := localkey.Create(ctx, p.State, toolTitle(tool), tool, readOnly, time.Now())
+	if err != nil {
+		return false, err
+	}
+	reopened := false
+	switch tool {
+	case "claude-code":
+		err = p.addClaudeCode(ctx, replace, key)
+	case "claude-desktop":
+		if reopen {
+			reopened, err = p.addDesktopReopening(ctx, replace, key)
+		} else {
+			err = p.addClaudeDesktop(replace, key)
+		}
+	case "codex":
+		err = p.addCodex(ctx, replace, key)
+	case "cursor":
+		err = p.addCursor(replace, key)
+	case "antigravity":
+		err = p.addAntigravity(replace, key)
+	}
+	if err != nil {
+		_ = p.State.RevokeLocalKey(ctx, k.ID, time.Now())
+		return false, err
+	}
+	if keys, e := p.State.LocalKeys(ctx); e == nil {
+		for _, old := range keys {
+			if old.Tool == tool && old.ID != k.ID {
+				_ = p.State.RevokeLocalKey(ctx, old.ID, time.Now())
+				_ = p.State.ForgetClientUses(ctx, "local:"+old.ID)
+			}
+		}
+	}
+	p.foldBare(ctx, tool)
+	return reopened, nil
+}
+
+// configuredIn reads a client's configuration again, after adding the
+// server: where it is kept, and whether the server is there.
+func (p *Panel) configuredIn(ctx context.Context, client string) (string, bool) {
+	switch client {
+	case "claude-code":
+		return "", p.codeInfo(ctx, true).Configured
+	case "claude-desktop":
+		return DesktopConfigPath(), p.desktopInfo().Configured
+	case "codex":
+		return CodexConfigPath(), p.codexInfo(ctx, true).Configured
+	case "cursor":
+		return CursorConfigPath(), p.cursorInfo().Configured
+	case "antigravity":
+		return AntigravityConfigPath(), p.antigravityInfo().Configured
+	}
+	return "", false
 }
 
 func (p *Panel) qr(w http.ResponseWriter, r *http.Request) {
-	if !sameOrigin(r) {
+	if callerRefused(w, r) {
+		return
+	}
+	if !p.fromOwnPage(r) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -1119,35 +1783,51 @@ func (p *Panel) qr(w http.ResponseWriter, r *http.Request) {
 
 func funcs() template.FuncMap {
 	return template.FuncMap{
-		"css":           func() template.CSS { return template.CSS(stylesheet) },
+		"css":           func(app bool) template.CSS { return template.CSS(pageStylesheet(app)) },
+		"t":             translate,
+		"tf":            translatef,
+		"lang":          i18n.Lang,
+		"languages":     func() []i18n.Language { return i18n.Languages },
+		"flag":          flag,
+		"languageHint":  languageHint,
 		"icon":          icon,
 		"toolmark":      toolmark,
 		"logo":          brand.LogoSVG,
 		"repositoryURL": func() string { return brand.RepositoryURL },
 		"supportURL":    func() string { return brand.SupportURL },
+		"changelogURL":  func() string { return brand.ChangelogURL },
 		"version":       func() string { return strings.TrimPrefix(mcp.Version, "v") },
 		"serverName":    func() string { return ServerName },
-		"tray":          trayName,
-		"mac":           func() bool { return runtime.GOOS == "darwin" },
+		"feedbackMail":  feedbackMail,
+		"gmailCompose":  gmailCompose,
+		// keyname is the name a key made in the connect flow starts with: the
+		// tool's, or none for "Outra ferramenta", which the person names.
+		"keyname": func(g guide) string {
+			if g.Key == "outra" {
+				return ""
+			}
+			return i18n.T(g.Name)
+		},
+		"tray": trayName,
+		"mac":  func() bool { return runtime.GOOS == "darwin" },
 		"accel": func(a string) string {
 			switch a {
 			case "metal":
-				return "na GPU do seu Mac"
+				return i18n.T("na GPU do seu Mac")
 			case "cuda":
-				return "na placa de vídeo NVIDIA"
+				return i18n.T("na placa de vídeo NVIDIA")
 			}
-			return "no processador"
+			return i18n.T("no processador")
 		},
 		"baseOf":        func(endpoint string) string { return strings.TrimSuffix(endpoint, "/mcp") },
 		"relativeSince": relativeSinceAny,
 		"moment":        momentAny,
 		"count":         countFormat,
-		"plural": func(n int, one, many string) string {
-			if n == 1 {
-				return "1 " + one
-			}
-			return strconv.Itoa(n) + " " + many
-		},
+		"newMessages":   newMessages,
+		"chatCount":     chatCount,
+		"liveTools":     liveTools,
+		"join":          strings.Join,
+		"toolKnown":     func(id string) bool { return toolTitle(id) != "" },
 		"initial": func(s string) string {
 			for _, r := range s {
 				if unicode.IsLetter(r) || unicode.IsDigit(r) {
@@ -1158,22 +1838,110 @@ func funcs() template.FuncMap {
 		},
 		"hours": func(h float64) string {
 			if h >= 48 {
-				return fmt.Sprintf("%.0f dias", h/24)
+				return i18n.Tf("%d dias", int(math.Round(h/24)))
 			}
-			return fmt.Sprintf("%.0f horas", h)
+			return i18n.Tf("%d horas", int(math.Round(h)))
 		},
 	}
 }
+
+// translate is s in the person's language. The catalogues are the project's
+// own text, so their markup is trusted, as the Portuguese in the templates is.
+// feedbackText is the subject and the body of a feedback e-mail, in the
+// person's language: a short prompt, then the version, the system and the
+// mode, and nothing else about them. kind is "feature" for a feature
+// request, anything else for feedback.
+func feedbackText(kind string, server bool) (subject, body string) {
+	v := strings.TrimPrefix(mcp.Version, "v")
+	if v == "" {
+		v = "dev"
+	}
+	subject = i18n.Tf("WhatsApp MCP %s: feedback", v)
+	prompt := i18n.T("Escreva aqui a sua opinião, o que funcionou bem e o que pode melhorar:")
+	if kind == "feature" {
+		subject = i18n.Tf("WhatsApp MCP %s: pedido de funcionalidade", v)
+		prompt = i18n.T("Conte o que você gostaria que o WhatsApp MCP fizesse e para que você usaria:")
+	}
+	system := map[string]string{"darwin": "macOS", "windows": "Windows", "linux": "Linux"}[runtime.GOOS]
+	if system == "" {
+		system = runtime.GOOS
+	}
+	mode := i18n.T("computador")
+	if server {
+		mode = i18n.T("servidor")
+	}
+	body = prompt + "\r\n\r\n\r\n\r\n---\r\n" +
+		i18n.Tf("Versão: %s", v) + "\r\n" +
+		i18n.Tf("Sistema: %s (%s)", system, runtime.GOARCH) + "\r\n" +
+		i18n.Tf("Modo: %s", mode) + "\r\n"
+	return subject, body
+}
+
+// queryEscape escapes s for a link's query with spaces as %20: a "+" shows
+// as a "+" in a mail program (RFC 6068 wants %20 there).
+func queryEscape(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
+
+// feedbackMail is the mailto: link of the feedback card's buttons: to
+// address, with feedbackText's subject and body.
+func feedbackMail(address, kind string, server bool) template.URL {
+	subject, body := feedbackText(kind, server)
+	return template.URL("mailto:" + address + "?subject=" + queryEscape(subject) + "&body=" + queryEscape(body))
+}
+
+// gmailCompose is Gmail's compose page on the web, filled in like the
+// feedback button's e-mail: for whoever has no mail program, the address in
+// the feedback card links to it.
+func gmailCompose(address string, server bool) template.URL {
+	subject, body := feedbackText("feedback", server)
+	return template.URL(gmailComposeURL + "?view=cm&fs=1&to=" + queryEscape(address) + "&su=" + queryEscape(subject) + "&body=" + queryEscape(body))
+}
+
+// gmailComposeURL is the page gmailCompose links to.
+const gmailComposeURL = "https://mail.google.com/mail/"
+
+func translate(s string) template.HTML { return template.HTML(i18n.T(s)) }
+
+// translatef is translate of a format, with the values filled in escaped.
+func translatef(format string, args ...any) template.HTML {
+	for i, a := range args {
+		switch v := a.(type) {
+		case template.HTML:
+		case string:
+			args[i] = template.HTMLEscapeString(v)
+		case fmt.Stringer:
+			args[i] = template.HTMLEscapeString(v.String())
+		case int, int64, float64:
+		default:
+			// An error, or anything else that prints as text.
+			args[i] = template.HTMLEscapeString(fmt.Sprint(v))
+		}
+	}
+	return template.HTML(i18n.Tf(format, args...))
+}
+
+// translations serves the catalogue of the language in use to the panel's
+// scripts, as window.I18N, with t(s, ...args) to look a text up.
+func translations(w http.ResponseWriter, _ *http.Request) {
+	body, _ := json.Marshal(i18n.Catalogue())
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprintf(w, "window.I18N={lang:%q,text:%s};\n%s", i18n.Lang(), body, translateScript)
+}
+
+// translateScript is t for the scripts: the same lookup as T, with %s and %d
+// filled in order.
+const translateScript = `window.t=function(s){var r=(window.I18N.text||{})[s]||s,a=arguments,i=1;return r.replace(/%[sd]/g,function(m){return i<a.length?String(a[i++]):m})};
+`
 
 // trayName is what each system calls the place the app's icon lives.
 func trayName() string {
 	switch runtime.GOOS {
 	case "darwin":
-		return "barra de menus"
+		return i18n.T("barra de menus")
 	case "windows":
-		return "área de notificação"
+		return i18n.T("área de notificação")
 	}
-	return "bandeja do sistema"
+	return i18n.T("bandeja do sistema")
 }
 
 func timeOf(v any) (time.Time, bool) {
@@ -1201,13 +1969,13 @@ func relativeSince(t time.Time) string {
 	d := time.Since(t)
 	switch {
 	case d < time.Minute:
-		return "agora"
+		return i18n.T("agora há pouco")
 	case d < time.Hour:
-		return fmt.Sprintf("há %d min", int(d.Minutes()))
+		return i18n.Tf("há %d min", int(d.Minutes()))
 	case d < 48*time.Hour:
-		return fmt.Sprintf("há %d h", int(d.Hours()))
+		return i18n.Tf("há %d h", int(d.Hours()))
 	}
-	return fmt.Sprintf("há %d dias", int(d.Hours()/24))
+	return i18n.Tf("há %d dias", int(d.Hours()/24))
 }
 
 func momentAny(v any) string {
@@ -1215,7 +1983,43 @@ func momentAny(v any) string {
 	if !ok {
 		return "—"
 	}
+	// Day first in Portuguese and Spanish; in English, the month by name,
+	// which no reader takes for the day.
+	if i18n.Lang() == "en" {
+		return t.Local().Format("Jan 2, 2006, 3:04 PM")
+	}
 	return t.Local().Format("02/01/2006 15:04")
+}
+
+// newMessages is a count of new messages, in the singular for one.
+func newMessages(v any) string {
+	if n, _ := v.(int); n == 1 || v == int64(1) {
+		return i18n.T("1 mensagem nova")
+	}
+	return i18n.Tf("%s mensagens novas", countFormat(v))
+}
+
+// chatCount is a count of chats, in the singular for one.
+func chatCount(n int) string {
+	if n == 1 {
+		return i18n.T("1 conversa")
+	}
+	return i18n.Tf("%d conversas", n)
+}
+
+// liveTools names the AI tools already using WhatsApp, as a list in the
+// person's language: "Claude Code", "Claude Code e Cursor", "A, B e C".
+func liveTools(conns []Connection) template.HTML {
+	var names []string
+	for _, c := range conns {
+		if c.Live {
+			names = append(names, "<strong>"+template.HTMLEscapeString(c.Tool)+"</strong>")
+		}
+	}
+	if len(names) < 2 {
+		return template.HTML(strings.Join(names, ""))
+	}
+	return template.HTML(i18n.Tf("%s e %s", strings.Join(names[:len(names)-1], ", "), names[len(names)-1]))
 }
 
 func countFormat(v any) string {
@@ -1227,31 +2031,17 @@ func countFormat(v any) string {
 		n = x
 	}
 	s := strconv.FormatInt(n, 10)
+	// English groups thousands with a comma; Portuguese and Spanish, a point.
+	sep := byte('.')
+	if i18n.Lang() == "en" {
+		sep = ','
+	}
 	var out []byte
 	for i := range s {
 		if i > 0 && (len(s)-i)%3 == 0 {
-			out = append(out, '.')
+			out = append(out, sep)
 		}
 		out = append(out, s[i])
 	}
 	return string(out)
-}
-
-// formatPhone writes a number the way it is read in Brazil, and leaves others
-// in international form.
-func formatPhone(p string) string {
-	d := strings.Map(func(r rune) rune {
-		if unicode.IsDigit(r) {
-			return r
-		}
-		return -1
-	}, p)
-	if d == "" {
-		return ""
-	}
-	if strings.HasPrefix(d, "55") && (len(d) == 12 || len(d) == 13) {
-		local := d[4:]
-		return fmt.Sprintf("+55 (%s) %s-%s", d[2:4], local[:len(local)-4], local[len(local)-4:])
-	}
-	return "+" + d
 }

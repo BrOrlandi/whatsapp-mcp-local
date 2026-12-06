@@ -30,7 +30,9 @@ const (
 // waiting for an answer.
 func seedStore(t *testing.T, store string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(store, "wacli.db"))
+	// The daemon may already be reading the store: wait for it, as the app's
+	// own readers do, instead of failing with "database is locked".
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(store, "wacli.db")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +47,9 @@ func seedStore(t *testing.T, store string) {
 		`CREATE TABLE messages (rowid INTEGER PRIMARY KEY AUTOINCREMENT, chat_jid TEXT NOT NULL, chat_name TEXT, msg_id TEXT NOT NULL, sender_jid TEXT, sender_name TEXT,
 			ts INTEGER NOT NULL, from_me INTEGER NOT NULL, text TEXT, display_text TEXT, quoted_msg_id TEXT, is_forwarded INTEGER NOT NULL DEFAULT 0,
 			reaction_to_id TEXT, reaction_emoji TEXT, media_type TEXT, media_caption TEXT, filename TEXT, mime_type TEXT, direct_path TEXT,
-			revoked INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER, edited INTEGER NOT NULL DEFAULT 0, UNIQUE(chat_jid, msg_id))`,
+			revoked INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER, edited INTEGER NOT NULL DEFAULT 0, buttons TEXT, UNIQUE(chat_jid, msg_id))`,
+		`CREATE TABLE polls (chat_jid TEXT NOT NULL, msg_id TEXT NOT NULL, question TEXT NOT NULL, PRIMARY KEY (chat_jid, msg_id))`,
+		`CREATE TABLE message_locations (chat_jid TEXT NOT NULL, msg_id TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, PRIMARY KEY (chat_jid, msg_id))`,
 		fmt.Sprintf(`INSERT INTO chats (jid, kind, name, last_message_ts, unread_count) VALUES ('%s', 'dm', 'Mãe', %d, 1), ('%s', 'dm', 'Lucas', %d, 0)`,
 			testMae, now-60, testLucas, now-3600),
 		fmt.Sprintf(`INSERT INTO contacts (jid, phone, full_name, updated_at) VALUES ('%s', '5511900000001', 'Mãe', 0), ('%s', '5511900000002', 'Lucas', 0)`,
@@ -159,6 +163,29 @@ func TestNewToolsReachWacliTheRightWay(t *testing.T) {
 	if log := argsLog(); !strings.Contains(log, "--reply-to M1") || !strings.Contains(log, "--mention 5511900000002") {
 		t.Errorf("reply and mention flags missing:\n%s", log)
 	}
+	// A link goes with its preview card unless link_preview is false.
+	if strings.Contains(argsLog(), "--no-preview") {
+		t.Errorf("a send without link_preview must keep the preview:\n%s", argsLog())
+	}
+	if res, isErr := callTool(t, port, "send_text_message", map[string]any{"to": testMae, "text": "veja https://example.com",
+		"link_preview": true}); isErr {
+		t.Fatalf("send: %v", res)
+	}
+	if strings.Contains(argsLog(), "--no-preview") {
+		t.Errorf("link_preview true must keep the preview:\n%s", argsLog())
+	}
+	if res, isErr := callTool(t, port, "send_text_message", map[string]any{"to": testMae, "text": "veja https://example.com",
+		"link_preview": false}); isErr {
+		t.Fatalf("send: %v", res)
+	}
+	if log := argsLog(); !strings.Contains(log, "send text --to "+testMae+" --message veja https://example.com --no-preview") {
+		t.Errorf("link_preview false did not reach wacli as --no-preview:\n%s", log)
+	}
+	if res, _ := callTool(t, port, "send_text_message", map[string]any{"to": testMae, "text": "veja https://example.com",
+		"link_preview": false, "dry_run": true}); res["draft"].(map[string]any)["link_preview"] != false {
+		t.Errorf("the dry run's draft must say the link goes without a preview: %v", res)
+	}
+
 	// A reply to a message of another conversation is refused.
 	if _, isErr := callTool(t, port, "send_text_message", map[string]any{"to": testLucas, "text": "oi", "reply_to": "M1"}); !isErr {
 		t.Error("quoting another conversation's message should be refused")
@@ -190,6 +217,39 @@ func TestNewToolsReachWacliTheRightWay(t *testing.T) {
 	}
 	if _, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "sticker", "url": webp, "caption": "oi"}); !isErr {
 		t.Error("a sticker with a caption should be refused")
+	}
+
+	// An OGG audio goes as a voice note when asked; anything else is refused.
+	ogg := filepath.Join(root, "voz.ogg")
+	_ = os.WriteFile(ogg, []byte("OggS\x00\x02\x00\x00OpusHead"), 0o600)
+	if res, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "audio", "url": ogg, "voice_note": true}); isErr {
+		t.Fatalf("voice note: %v", res)
+	}
+	if log := argsLog(); !strings.Contains(log, "send file --to "+testMae+" --file "+ogg+" --as audio --ptt") {
+		t.Errorf("voice note not sent as one:\n%s", log)
+	}
+	if _, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "audio", "url": notWebP, "voice_note": true}); !isErr {
+		t.Error("a voice note that is not OGG should be refused")
+	}
+	// An Ogg that is not Opus (FLAC, Vorbis) would go out labelled as Opus.
+	oggFLAC := filepath.Join(root, "voz-flac.ogg")
+	_ = os.WriteFile(oggFLAC, []byte("OggS\x00\x02\x00\x00\x7fFLAC\x01\x00"), 0o600)
+	if _, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "audio", "url": oggFLAC, "voice_note": true}); !isErr {
+		t.Error("an Ogg that is not Opus should be refused as a voice note")
+	}
+	if _, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "document", "url": ogg, "voice_note": true}); !isErr {
+		t.Error("voice_note on a document should be refused")
+	}
+	if res, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "audio", "url": notWebP, "voice_note": true, "dry_run": true}); !isErr {
+		t.Errorf("a dry run should check the voice note's format too: %v", res)
+	}
+	// A URL is not downloaded in a dry run: the draft says its format is
+	// checked only when sending, so it does not read as approved.
+	if res, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "audio",
+		"url": "https://example.com/foto.png", "voice_note": true, "dry_run": true}); isErr {
+		t.Errorf("dry run of a voice note by URL: %v", res)
+	} else if check, _ := res["draft"].(map[string]any)["format_check"].(string); !strings.Contains(check, "OGG/Opus") {
+		t.Errorf("the draft of a voice note by URL must say its format is checked only when sending: %v", res)
 	}
 
 	// Forwarding and deleting for me need the store: sync pauses.

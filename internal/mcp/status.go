@@ -3,12 +3,16 @@ package mcp
 import (
 	"context"
 	"time"
+
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localasr"
 )
 
 func (s *Server) status(ctx context.Context, _ arguments) map[string]any {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	report := map[string]any{"gateway": map[string]any{"version": Version, "endpoint": s.base() + "/mcp"}}
+	report := map[string]any{"gateway": map[string]any{"version": Version, "endpoint": s.baseFor(ctx) + "/mcp"}}
+	// The number this connection is, with the label the person gave it.
+	report["account"] = s.Account(ctx)
 
 	var problems []string
 	sync := s.supervisor.Status()
@@ -49,8 +53,25 @@ func (s *Server) status(ctx context.Context, _ arguments) map[string]any {
 	}
 	transcription := map[string]any{"mode": "on request only: transcribe_audio"}
 	if s.asr != nil {
-		st := s.asr.Status()
-		transcription["local"] = map[string]any{"ready": st.Ready, "supported": st.Supported, "missing": st.Missing, "accel": st.Accel, "engine": "whisper.cpp large-v3-turbo"}
+		transcription["local"] = localTranscription(s.asr.Status())
+		// mode: local, remote or openai. backend: where voice notes go:
+		// remote or openai (with "+local" when this computer stands in
+		// when they fail), local or none.
+		settings := s.asr.Settings()
+		transcription["mode"] = settings.Mode
+		transcription["backend"] = s.asr.Backend()
+		// context: what of the conversation goes with a voice note to the
+		// transcription (none, names or messages), set in Configurações ›
+		// Transcrição de áudio › Contexto da conversa.
+		level := settings.ContextLevel()
+		transcription["context"] = level
+		transcription["context_sent"] = contextSent(level)
+		if rs := s.asr.RemoteStatus(ctx, false); rs.Configured {
+			transcription["remote"] = rs
+		}
+	}
+	if n := s.transcribing.running(); n > 0 {
+		transcription["in_progress"] = n
 	}
 	if total, corrected, err := s.state.TranscriptCount(ctx); err == nil {
 		transcription["transcripts"] = total
@@ -60,9 +81,9 @@ func (s *Server) status(ctx context.Context, _ arguments) map[string]any {
 	// Webhooks are how a script hears about messages as they arrive; saying
 	// they exist here lets an assistant offer them when the user asks to be
 	// told about new messages.
-	webhooks := map[string]any{"setup": "in the app, Configurações › Webhooks: " + s.base() + "/configuracoes#webhooks",
-		"documentation": s.base() + "/webhooks/documentacao",
-		"what":          "the app posts every new message, reaction or read receipt to a script of the user's, so it can act as messages arrive; these tools only answer when asked"}
+	webhooks := map[string]any{"setup": "in the app, Configurações › Webhooks: " + s.baseFor(ctx) + "/configuracoes#webhooks",
+		"documentation": s.baseFor(ctx) + "/webhooks/documentacao",
+		"what":          "the app posts every new message, reaction or read receipt to a script of the user's, so it can act as messages arrive, and an online event when WhatsApp is back on this computer (the app started, the computer woke, the internet returned), so a script can run a task that reads the chats then; these tools only answer when asked"}
 	if hooks, err := s.state.Webhooks(ctx); err == nil {
 		enabled := 0
 		for _, h := range hooks {
@@ -78,4 +99,16 @@ func (s *Server) status(ctx context.Context, _ arguments) map[string]any {
 	}
 	report["problems"] = problems
 	return textResult(report, false)
+}
+
+// localTranscription is whatsapp_status's view of this computer's engine.
+// unavailable says it is installed but cannot run here; installing again
+// fetches it anew.
+func localTranscription(st localasr.Status) map[string]any {
+	out := map[string]any{"ready": st.Ready, "supported": st.Supported, "missing": st.Missing, "accel": st.Accel, "engine": "whisper.cpp large-v3-turbo"}
+	if st.Unavailable != "" {
+		out["unavailable"] = st.Unavailable
+		out["note"] = "local transcription is not available on this computer: the engine installed here does not start. Installing it again (Configurações › Transcrição de áudio › Instalar a transcrição local, or `whatsapp-mcp transcription install`) downloads it anew. Meanwhile voice notes can go to an OpenAI-compatible server or to OpenAI (Trocar onde transcrever), or download_media gives a voice note as a file to transcribe with your own tools."
+	}
+	return out
 }

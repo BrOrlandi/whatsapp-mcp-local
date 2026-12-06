@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/i18n"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/platform"
 )
 
@@ -73,24 +74,57 @@ func key() string {
 	return runtime.GOOS + "/" + runtime.GOARCH
 }
 
-// hasNVIDIA reports whether an NVIDIA driver is installed, for the CUDA build
-// of whisper on Windows.
-var hasNVIDIA = func() bool { return platform.LookPath("nvidia-smi") != "" }
+// HasNVIDIA reports whether an NVIDIA driver is installed, for the CUDA
+// build of whisper, which only exists for Windows. A variable for tests.
+var HasNVIDIA = func() bool { return runtime.GOOS == "windows" && platform.LookPath("nvidia-smi") != "" }
 
-// ForThisSystem is the archive for this computer, if one is published: on
-// Windows with an NVIDIA card, the CUDA one.
-func ForThisSystem() (Package, bool) {
-	m, err := loadManifest()
-	if err != nil {
-		return Package{}, false
+// HasVCRuntime reports whether the Microsoft Visual C++ 2015-2022 runtime the
+// CUDA build needs is installed: that package is whisper.cpp's official
+// build (sidecars-1), which links it dynamically and uses its OpenMP. A
+// variable for tests.
+var HasVCRuntime = func() bool {
+	if runtime.GOOS != "windows" {
+		return false
 	}
-	if runtime.GOOS == "windows" && hasNVIDIA() {
-		if p, ok := m.Packages[key()+"/cuda"]; ok && p.URL != "" {
-			return p, true
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	for _, dll := range []string{"vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "vcomp140.dll"} {
+		if _, err := os.Stat(filepath.Join(root, "System32", dll)); err != nil {
+			return false
 		}
 	}
-	p, ok := m.Packages[key()]
-	return p, ok && p.URL != ""
+	return true
+}
+
+// Candidates are the archives that can run on this computer, best first: on
+// a Windows with an NVIDIA card and the Visual C++ runtime, the CUDA one,
+// then the CPU one, which needs nothing.
+func Candidates() []Package {
+	m, err := loadManifest()
+	if err != nil {
+		return nil
+	}
+	var out []Package
+	if HasNVIDIA() && HasVCRuntime() {
+		if p, ok := m.Packages[key()+"/cuda"]; ok && p.URL != "" {
+			out = append(out, p)
+		}
+	}
+	if p, ok := m.Packages[key()]; ok && p.URL != "" {
+		out = append(out, p)
+	}
+	return out
+}
+
+// ForThisSystem is the archive a first install of this computer takes, if
+// one is published.
+func ForThisSystem() (Package, bool) {
+	if c := Candidates(); len(c) > 0 {
+		return c[0], true
+	}
+	return Package{}, false
 }
 
 // Dir is where the programs are unpacked.
@@ -99,10 +133,68 @@ func Dir(dataDir string) string { return filepath.Join(dataDir, "bin") }
 // installed is the record written after unpacking: which archive, and the
 // sha256 of each program in it.
 type installed struct {
-	URL   string            `json:"url"`
-	Accel string            `json:"accel"`
-	Files map[string]string `json:"files"`
-	At    time.Time         `json:"installed_at"`
+	URL string `json:"url"`
+	// SHA256 is the archive's, from the manifest it was installed from;
+	// installs before 1.10 have only the URL.
+	SHA256 string            `json:"sha256,omitempty"`
+	Accel  string            `json:"accel"`
+	Files  map[string]string `json:"files"`
+	At     time.Time         `json:"installed_at"`
+}
+
+func readRecord(dataDir string) (installed, error) {
+	var rec installed
+	raw, err := os.ReadFile(recordPath(dataDir))
+	if err != nil {
+		return rec, err
+	}
+	err = json.Unmarshal(raw, &rec)
+	return rec, err
+}
+
+// Outdated reports whether the programs installed here came from an archive
+// this version of the app no longer offers for this computer: a new
+// sidecars-N replaced it (on Windows, sidecars-2 replaced the CPU build that
+// needed the Visual C++ runtime), or it is the CUDA one on a computer that
+// cannot run it any more. Nothing installed, or nothing pinned, is not
+// outdated.
+func Outdated(dataDir string) bool {
+	rec, err := readRecord(dataDir)
+	if err != nil || rec.URL == "" {
+		return false
+	}
+	cands := Candidates()
+	if len(cands) == 0 {
+		return false
+	}
+	for _, p := range cands {
+		if rec.is(p) {
+			return false
+		}
+	}
+	return true
+}
+
+// is says the record was installed from p: by the archive's sha256, or by
+// its address for an install from before 1.10.
+func (rec installed) is(p Package) bool {
+	if rec.SHA256 != "" {
+		return strings.EqualFold(rec.SHA256, p.SHA256)
+	}
+	return rec.URL == p.URL
+}
+
+// IsInstalled says the programs in bin/ came from p.
+func IsInstalled(dataDir string, p Package) bool {
+	rec, err := readRecord(dataDir)
+	return err == nil && rec.URL != "" && rec.is(p)
+}
+
+// InstalledAccel is how the installed programs run (cuda, cpu, metal), or
+// "" when none are installed.
+func InstalledAccel(dataDir string) string {
+	rec, _ := readRecord(dataDir)
+	return rec.Accel
 }
 
 func recordPath(dataDir string) string { return filepath.Join(Dir(dataDir), "manifest.json") }
@@ -119,12 +211,8 @@ var verified sync.Map // path → "size:mtime:sha256" already checked
 // Installed returns the unpacked programs when their sha256 still matches
 // what was recorded at install. A program that changed is not run.
 func Installed(dataDir string) (Tools, error) {
-	raw, err := os.ReadFile(recordPath(dataDir))
+	rec, err := readRecord(dataDir)
 	if err != nil {
-		return Tools{}, err
-	}
-	var rec installed
-	if err := json.Unmarshal(raw, &rec); err != nil {
 		return Tools{}, err
 	}
 	t := Tools{Accel: rec.Accel}
@@ -152,7 +240,7 @@ func check(path, want string) error {
 		return err
 	}
 	if want == "" || got != want {
-		return fmt.Errorf("%s mudou depois de instalado; instale a transcrição de novo", filepath.Base(path))
+		return errors.New(i18n.Tf("%s mudou depois de instalado; instale a transcrição de novo", filepath.Base(path)))
 	}
 	verified.Store(path, stamp)
 	return nil
@@ -191,11 +279,11 @@ func Install(ctx context.Context, dataDir string, pkg Package, progress func(don
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("não foi possível baixar os programas de transcrição: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("não foi possível baixar os programas de transcrição"), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("o download dos programas de transcrição respondeu %s", resp.Status)
+		return errors.New(i18n.Tf("o download dos programas de transcrição respondeu %s", resp.Status))
 	}
 	total := pkg.Size
 	if total <= 0 {
@@ -220,21 +308,22 @@ func Install(ctx context.Context, dataDir string, pkg Package, progress func(don
 			break
 		}
 		if rerr != nil {
-			return fmt.Errorf("o download dos programas de transcrição parou: %w", rerr)
+			return fmt.Errorf("%s: %w", i18n.T("o download dos programas de transcrição parou"), rerr)
 		}
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, pkg.SHA256) {
-		return fmt.Errorf("os programas de transcrição baixados não conferem (sha256 %s, esperado %s)", got, pkg.SHA256)
+		return errors.New(i18n.Tf("os programas de transcrição baixados não conferem (sha256 %s, esperado %s)", got, pkg.SHA256))
 	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
 
+	previous, _ := readRecord(dataDir)
 	files, err := unpack(tmp.Name(), pkg.URL, dir)
 	if err != nil {
 		return err
 	}
-	rec := installed{URL: pkg.URL, Accel: pkg.Accel, Files: map[string]string{}, At: time.Now()}
+	rec := installed{URL: pkg.URL, SHA256: strings.ToLower(pkg.SHA256), Accel: pkg.Accel, Files: map[string]string{}, At: time.Now()}
 	for _, name := range files {
 		path := filepath.Join(dir, name)
 		if runtime.GOOS == "darwin" {
@@ -250,7 +339,14 @@ func Install(ctx context.Context, dataDir string, pkg Package, progress func(don
 	}
 	for _, name := range []string{"whisper-cli", "ffmpeg"} {
 		if rec.Files[platform.ExeName(name)] == "" {
-			return fmt.Errorf("o pacote de transcrição não tem %s", name)
+			return errors.New(i18n.Tf("o pacote de transcrição não tem %s", name))
+		}
+	}
+	// What the previous archive had and this one does not goes: the
+	// libraries of the Windows build sidecars-1 shipped, for one.
+	for name := range previous.Files {
+		if _, kept := rec.Files[name]; !kept && filepath.Base(name) == name {
+			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}
 	body, _ := json.MarshalIndent(rec, "", "  ")
@@ -345,7 +441,7 @@ func checkSignature(path string) error {
 		return nil // a licence or another text file
 	}
 	if out, err := exec.Command("codesign", "--verify", "--strict", path).CombinedOutput(); err != nil {
-		return fmt.Errorf("a assinatura de %s não confere: %s", filepath.Base(path), strings.TrimSpace(string(out)))
+		return errors.New(i18n.Tf("a assinatura de %s não confere: %s", filepath.Base(path), strings.TrimSpace(string(out))))
 	}
 	return nil
 }

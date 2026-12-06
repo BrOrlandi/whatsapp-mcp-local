@@ -39,6 +39,19 @@ func Open(path string) (*Index, error) {
 
 func (x *Index) Close() error { return x.db.Close() }
 
+// LetGo closes every connection to wacli.db that is not in use, and keeps
+// closing each one as it is released, so the file can be deleted (Windows
+// cannot delete an open file; elsewhere an open one keeps being read after it
+// is gone). The returned function goes back to normal and forgets the names
+// read from it; the next query opens the file anew.
+func (x *Index) LetGo() (resume func()) {
+	x.db.SetMaxIdleConns(0)
+	return func() {
+		x.db.SetMaxIdleConns(2)
+		x.Names.forget()
+	}
+}
+
 // ErrNotFound means no stored message has that id.
 var ErrNotFound = errors.New("no indexed message has that id")
 
@@ -93,10 +106,18 @@ type Coverage struct {
 	Newest   *time.Time `json:"newest_message,omitempty"`
 }
 
+// HasMessages reports whether the store holds any message at all; a store
+// not made yet holds none.
+func (x *Index) HasMessages(ctx context.Context) bool {
+	var any bool
+	err := x.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages)`).Scan(&any)
+	return err == nil && any
+}
+
 func (x *Index) Coverage(ctx context.Context) (Coverage, error) {
 	var c Coverage
 	var oldest, newest sql.NullInt64
-	err := x.db.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(DISTINCT chat_jid), MIN(ts), MAX(ts) FROM messages WHERE deleted_at IS NULL`).
+	err := x.db.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(DISTINCT m.chat_jid), MIN(m.ts), MAX(m.ts) FROM messages m WHERE `+visible).
 		Scan(&c.Messages, &c.Chats, &oldest, &newest)
 	if err != nil {
 		return c, describe(err)
@@ -123,6 +144,67 @@ func (x *Index) ChatOldest(ctx context.Context, chatJID string) (*time.Time, err
 	}
 	t := time.Unix(oldest.Int64, 0).UTC()
 	return &t, nil
+}
+
+// Placeholders is how many content-free system rows (see placeholder) one
+// chat holds over a period, so a reader that goes through wacli can ask for
+// that many more and still fill its page once it drops them.
+func (x *Index) Placeholders(ctx context.Context, chatJID string, since, until time.Time) (int, error) {
+	query := `SELECT COUNT(*) FROM messages m WHERE m.chat_jid = ? AND ` + placeholder
+	args := []any{chatJID}
+	if !since.IsZero() {
+		query += ` AND m.ts >= ?`
+		args = append(args, since.Unix())
+	}
+	if !until.IsZero() {
+		query += ` AND m.ts <= ?`
+		args = append(args, until.Unix())
+	}
+	var n int
+	if err := x.db.QueryRowContext(ctx, query, args...).Scan(&n); err != nil {
+		return 0, describe(err)
+	}
+	return n, nil
+}
+
+// MessageKey names one stored message: ids are unique per chat only.
+type MessageKey struct{ ChatJID, ID string }
+
+// WhichPlaceholders reports which of the given messages are content-free
+// system rows: what wacli stores for the protocol messages the account's own
+// devices exchange, under the text "(message)". wacli's own reads return them
+// like any message; nothing the person reads should.
+func (x *Index) WhichPlaceholders(ctx context.Context, keys []MessageKey) (map[MessageKey]bool, error) {
+	byChat := map[string][]any{}
+	for _, k := range keys {
+		byChat[k.ChatJID] = append(byChat[k.ChatJID], k.ID)
+	}
+	out := map[MessageKey]bool{}
+	for chat, ids := range byChat {
+		for len(ids) > 0 {
+			batch := ids[:min(len(ids), 500)]
+			ids = ids[len(batch):]
+			rows, err := x.db.QueryContext(ctx, `SELECT m.msg_id FROM messages m WHERE m.chat_jid = ? AND m.msg_id IN (?`+
+				strings.Repeat(",?", len(batch)-1)+`) AND `+placeholder, append([]any{chat}, batch...)...)
+			if err != nil {
+				return nil, describe(err)
+			}
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					rows.Close()
+					return nil, describe(err)
+				}
+				out[MessageKey{chat, id}] = true
+			}
+			err = rows.Err()
+			rows.Close()
+			if err != nil {
+				return nil, describe(err)
+			}
+		}
+	}
+	return out, nil
 }
 
 // Gap is a window in which no conversation at all produced a message.
@@ -334,15 +416,17 @@ type Activity struct {
 // Activity measures recent traffic. Incoming messages are what prove the
 // device is receiving: the account's own sends reach the store through sync
 // too, but a send can be recorded locally before WhatsApp delivers anything.
+// Only visible messages count: a reaction, a status or a content-free system
+// row is not a message the person could find in a conversation.
 func (x *Index) Activity(ctx context.Context, now time.Time) (Activity, error) {
 	var a Activity
 	var incoming, any, oldest sql.NullInt64
 	err := x.db.QueryRowContext(ctx, `SELECT
-		(SELECT MAX(ts) FROM messages WHERE from_me = 0),
-		(SELECT MAX(ts) FROM messages),
-		(SELECT MIN(ts) FROM messages),
-		(SELECT COUNT(*) FROM messages WHERE ts >= ?),
-		(SELECT COUNT(*) FROM messages WHERE ts >= ?)`,
+		(SELECT MAX(m.ts) FROM messages m WHERE m.from_me = 0 AND `+visible+`),
+		(SELECT MAX(m.ts) FROM messages m WHERE `+visible+`),
+		(SELECT MIN(m.ts) FROM messages m WHERE `+visible+`),
+		(SELECT COUNT(*) FROM messages m WHERE m.ts >= ? AND `+visible+`),
+		(SELECT COUNT(*) FROM messages m WHERE m.ts >= ? AND `+visible+`)`,
 		now.Add(-time.Hour).Unix(), now.Add(-24*time.Hour).Unix()).Scan(&incoming, &any, &oldest, &a.LastHour, &a.LastDay)
 	if err != nil {
 		return a, describe(err)
@@ -379,13 +463,36 @@ type ChatPreview struct {
 }
 
 // displayText is what a message shows in a preview: its text, its caption, or
-// the kind of media it carries.
-const displayText = `COALESCE(NULLIF(m.media_caption,''), NULLIF(m.text,''), NULLIF(m.display_text,''), '')`
+// the kind of media it carries. wacli synthesizes "(message)" in display_text
+// when parsing yields no content. It is not evidence of a user-visible message:
+// ignore that fallback, but preserve real text/captions (even that literal
+// text) and media. The store does not retain the original protocol type, so
+// this identifies an empty parser fallback, not a specific WhatsApp event.
+const displayText = `COALESCE(NULLIF(m.media_caption,''), NULLIF(m.text,''), NULLIF(NULLIF(m.display_text,''),'(message)'), '')`
+
+// anyText is any text a row has, wacli's "(message)" included: whether a row
+// with only that is a real message (a location, a poll) is placeholder's call,
+// not this one's.
+const anyText = `COALESCE(NULLIF(m.media_caption,''), NULLIF(m.text,''), NULLIF(m.display_text,''), '')`
+
+// placeholder is a row wacli stored without any content: a protocol or system
+// message it could not read (key shares, history notices, settings sent between
+// the account's own devices), kept under the display text "(message)". wacli
+// does not let these move a chat's activity, so the chat list never shows them,
+// and neither may anything here. Locations and polls keep their content in
+// tables of their own, so a row that has one is not a placeholder.
+const placeholder = `(COALESCE(m.text,'') = '' AND COALESCE(m.media_caption,'') = '' AND COALESCE(m.media_type,'') = ''
+	AND m.revoked = 0 AND COALESCE(m.buttons,'') IN ('', 'null', '[]')
+	AND (m.display_text = '(message)' OR m.display_text LIKE '%' || char(10) || '(message)')
+	AND NOT EXISTS (SELECT 1 FROM message_locations l WHERE l.chat_jid = m.chat_jid AND l.msg_id = m.msg_id)
+	AND NOT EXISTS (SELECT 1 FROM polls p WHERE p.chat_jid = m.chat_jid AND p.msg_id = m.msg_id))`
 
 // visible keeps out what the phone's chat list does not show: reactions,
-// content-free system rows, status broadcasts and channels.
-const visible = `m.deleted_at IS NULL AND COALESCE(m.reaction_to_id,'') = '' AND (` + displayText + ` != '' OR COALESCE(m.media_type,'') != '')
-	AND m.chat_jid NOT LIKE '%@broadcast' AND m.chat_jid NOT LIKE '%@newsletter'`
+// content-free system rows, status broadcasts and channels. It is the one
+// notion of "a message" every read shares, the status included, so a status
+// never names a message that no conversation or search can show.
+const visible = `m.deleted_at IS NULL AND COALESCE(m.reaction_to_id,'') = '' AND (` + anyText + ` != '' OR COALESCE(m.media_type,'') != '')
+	AND m.chat_jid NOT LIKE '%@broadcast' AND m.chat_jid NOT LIKE '%@newsletter' AND NOT ` + placeholder
 
 // RecentChats lists the conversations with the most recent real messages,
 // each with its last one, named the way the phone would name them.
@@ -588,6 +695,66 @@ func (c AudioContext) Prompt() string {
 		p = p[len(p)-800:]
 	}
 	return p
+}
+
+// The bounds of NamesPrompt: a name is a few words, and the list a short
+// line, so a chat or a person named with a whole sentence cannot bring the
+// conversation's language back in.
+const (
+	nameWords   = 4
+	nameRunes   = 40
+	namesMax    = 6
+	namesPrompt = 200
+)
+
+// NamesPrompt is the context with the names only: the chat's and those of
+// the people who spoke in it, each cut to a few words, without phone numbers
+// and without a word of any message. It helps the engine spell the names
+// and, unlike the messages, does not pull it to the chat's language.
+func (c AudioContext) NamesPrompt() string {
+	var names []string
+	seen := map[string]bool{}
+	add := func(n string) {
+		words := strings.Fields(n)
+		if len(words) == 0 || isJIDLike(n) || len(names) >= namesMax {
+			return
+		}
+		if len(words) > nameWords {
+			words = words[:nameWords]
+		}
+		n = strings.Join(words, " ")
+		if r := []rune(n); len(r) > nameRunes {
+			n = strings.TrimSpace(string(r[:nameRunes]))
+		}
+		// A name ends in no sentence mark: "Até amanhã!" is not a name.
+		n = strings.TrimRight(n, ".!?…:;,")
+		key := strings.ToLower(n)
+		if n == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		names = append(names, n)
+	}
+	add(c.ChatName)
+	add(c.Speaker)
+	for _, p := range c.People {
+		add(p)
+	}
+	p := ""
+	for _, n := range names {
+		next := n
+		if p != "" {
+			next = p + ", " + n
+		}
+		if len(next)+1 > namesPrompt {
+			break
+		}
+		p = next
+	}
+	if p == "" {
+		return ""
+	}
+	return p + "."
 }
 
 // AudioMessage is a voice note waiting to be transcribed.

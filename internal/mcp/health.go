@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localasr"
 	"time"
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/index"
@@ -41,6 +42,16 @@ type healthInputs struct {
 	Gaps           []index.Gap
 	History        *HistoryJob
 	MaxSilence     time.Duration
+	// CommandLine: the fixes name the command that connects WhatsApp, not
+	// the app's screen.
+	CommandLine bool
+	// Transcription is the transcription server's check, when one is set
+	// up; LocalTranscription says this computer can transcribe too.
+	Transcription      *localasr.RemoteStatus
+	LocalTranscription bool
+	// LocalUnavailable says this computer's engine is installed but cannot
+	// run here (Windows without the Visual C++ runtime).
+	LocalUnavailable bool
 }
 
 const defaultMaxSilence = 6 * time.Hour
@@ -51,7 +62,7 @@ func (s *Server) Health(ctx context.Context, maxSilence time.Duration) Health {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	now := time.Now()
-	in := healthInputs{Now: now, Uptime: now.Sub(s.started), Sync: s.supervisor.Status(), History: s.historyStatus(), MaxSilence: maxSilence}
+	in := healthInputs{Now: now, Uptime: now.Sub(s.started), Sync: s.supervisor.Status(), History: s.historyStatus(), MaxSilence: maxSilence, CommandLine: s.commandLine}
 
 	var doctor struct {
 		Authenticated  bool `json:"authenticated"`
@@ -61,6 +72,12 @@ func (s *Server) Health(ctx context.Context, maxSilence time.Duration) Health {
 	in.Authenticated, in.SessionRevoked = doctor.Authenticated, doctor.SessionRevoked
 	in.Activity, in.ActivityErr = s.index.Activity(ctx, now)
 	in.Gaps, _ = s.index.Gaps(ctx, gapThreshold, 7*24*time.Hour, 20)
+	if s.asr != nil {
+		if rs := s.asr.RemoteStatus(ctx, false); rs.Configured {
+			st := s.asr.Status()
+			in.Transcription, in.LocalTranscription, in.LocalUnavailable = &rs, st.Ready, st.Unavailable != ""
+		}
+	}
 	return evaluate(in)
 }
 
@@ -73,15 +90,20 @@ func evaluate(in healthInputs) Health {
 		h.Checks = append(h.Checks, Check{Name: name, Status: status, Detail: detail, Fix: fix})
 	}
 
+	// The person may not know a terminal: in the app, the fix is its screen.
+	connect, connectAgain := "connect WhatsApp in the WhatsApp MCP app, on its Connect screen", "connect WhatsApp again in the WhatsApp MCP app, on its Connect screen"
+	if in.CommandLine {
+		connect, connectAgain = "connect WhatsApp: run whatsapp-mcp pair", "connect WhatsApp again: run whatsapp-mcp pair"
+	}
 	add("daemon", "ok", fmt.Sprintf("answering, version %s, up for %s", Version, round(in.Uptime)), "")
 
 	switch {
 	case in.DoctorErr != nil:
-		add("wacli", "fail", "wacli did not answer: "+in.DoctorErr.Error(), "check that wacli is installed (brew install openclaw/tap/wacli) and that WACLI_BIN points at it")
+		add("wacli", "fail", "wacli did not answer: "+in.DoctorErr.Error(), "reinstall WhatsApp MCP (on the command line, run install.sh again: it installs the tested wacli beside whatsapp-mcp), or point WACLI_BIN at a wacli program")
 	case in.SessionRevoked:
-		add("paired", "fail", "WhatsApp revoked this linked device", "pair again: wacli auth logout, then wacli auth")
+		add("paired", "fail", "WhatsApp revoked this linked device", connectAgain)
 	case !in.Authenticated:
-		add("paired", "fail", "WhatsApp is not paired on this machine", "run wacli auth in a terminal and scan the QR code from Linked devices on the phone")
+		add("paired", "fail", "WhatsApp is not paired on this machine", connect+", scanning the QR code from Linked devices on the phone")
 	default:
 		add("paired", "ok", "WhatsApp is paired as a linked device", "")
 	}
@@ -100,9 +122,9 @@ func evaluate(in healthInputs) Health {
 	case sync.State == "reconnecting":
 		add("sync", "warn", "reconnecting to WhatsApp, for "+for_, "check the internet connection; it keeps retrying on its own")
 	case sync.State == "not_paired":
-		add("sync", "fail", "waiting for WhatsApp to be paired", "run wacli auth")
+		add("sync", "fail", "waiting for WhatsApp to be paired", connect)
 	case sync.State == "logged_out":
-		add("sync", "fail", "WhatsApp logged this device out", "pair again: wacli auth logout, then wacli auth")
+		add("sync", "fail", "WhatsApp logged this device out", connectAgain)
 	default:
 		detail := "not running (" + sync.State + ")"
 		if sync.LastError != "" {
@@ -148,6 +170,26 @@ func evaluate(in healthInputs) Health {
 	if job := in.History; job != nil && len(job.Failures) > 0 {
 		add("history_request", "warn", fmt.Sprintf("the last sync_history request failed for %d of %d conversations", len(job.Failures), len(job.Chats)),
 			"the phone must be online to answer; whatsapp_status shows each failure")
+	}
+
+	if rs := in.Transcription; rs != nil {
+		fix := "check that the computer running `whatsapp-mcp transcription serve` is on and awake, and that the address and token in Configurações › Transcrição de áudio match it"
+		if rs.Mode == "openai" {
+			fix = "check the OpenAI API key and model in Configurações › Transcrição de áudio, and that the account has credit"
+		}
+		switch {
+		case rs.Reachable && rs.Ready:
+			add("transcription", "ok", fmt.Sprintf("voice notes go to %s", rs.Where()), "")
+		case in.LocalTranscription:
+			// A laptop that sleeps is the usual transcription server: while
+			// this computer can stand in, the app is not less healthy.
+			add("transcription", "ok", fmt.Sprintf("%s is not usable (%s): voice notes are transcribed on this computer meanwhile, which can be much slower", rs.Where(), rs.Error),
+				"if it should be answering: "+fix)
+		case in.LocalUnavailable:
+			add("transcription", "warn", fmt.Sprintf("%s is not usable (%s), and local transcription is not available on this computer (its engine does not start; installing transcription again fetches it anew): voice notes cannot be transcribed meanwhile", rs.Where(), rs.Error), fix+"; meanwhile download_media gives a voice note as a file to transcribe another way")
+		default:
+			add("transcription", "warn", fmt.Sprintf("%s is not usable (%s), and transcription is not installed on this computer: voice notes cannot be transcribed meanwhile", rs.Where(), rs.Error), fix)
+		}
 	}
 
 	h.Status = "ok"

@@ -8,14 +8,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/diag"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/platform"
 )
 
@@ -37,6 +37,7 @@ type Supervisor struct {
 
 	mu        sync.Mutex
 	changed   chan struct{}
+	followers []chan struct{}
 	want      bool
 	proc      *os.Process
 	exited    chan struct{}
@@ -55,6 +56,21 @@ type Supervisor struct {
 
 	// webhook is where sync posts each live message, when set.
 	webhook []string
+
+	// diag is the diagnostic log, when there is one.
+	diag *diag.Log
+
+	// journalTried is set once the store's interrupted write has been rolled
+	// back, and cleared when a status check reads it again: one try for each
+	// time the store is left that way, never a loop (journal.go).
+	journalTried atomic.Bool
+
+	// stopping is set as soon as Run's context ends: sync will not be
+	// launched again, so startSync must not wait for it.
+	stopping atomic.Bool
+
+	// guard knows whose the stored history is (history.go).
+	guard HistoryGuard
 }
 
 // HistoryProgress is the history the phone has been sending to the running
@@ -102,20 +118,60 @@ func (s *Supervisor) SetWebhook(url, secret string) {
 	s.webhook = []string{"--webhook", url, "--webhook-secret", secret, "--webhook-allow-private", "--webhook-events", "message,receipt"}
 }
 
+// SetDiag sends what sync does to the diagnostic log, and the wacli commands
+// with it. It is set before Run.
+func (s *Supervisor) SetDiag(l *diag.Log) {
+	s.mu.Lock()
+	s.diag = l
+	s.mu.Unlock()
+	s.cli.Diag = l
+}
+
+func (s *Supervisor) note(event string, fields diag.Fields) {
+	s.mu.Lock()
+	l := s.diag
+	s.mu.Unlock()
+	l.Event("sync", event, fields)
+}
+
+func (s *Supervisor) count(name string) {
+	s.mu.Lock()
+	l := s.diag
+	s.mu.Unlock()
+	l.Count(name)
+}
+
 // Changes signals, without blocking, every time sync's state changes, so a
 // tray icon can follow it without asking over and over.
 func (s *Supervisor) Changes() <-chan struct{} { return s.changed }
 
+// Subscribe is Changes for one more follower: every follower gets its own
+// channel, signalled the same way, so a second one does not take the tray's
+// signals.
+func (s *Supervisor) Subscribe() <-chan struct{} {
+	c := make(chan struct{}, 1)
+	s.mu.Lock()
+	s.followers = append(s.followers, c)
+	s.mu.Unlock()
+	return c
+}
+
 func (s *Supervisor) signalChange() {
-	select {
-	case s.changed <- struct{}{}:
-	default:
+	s.mu.Lock()
+	followers := s.followers
+	s.mu.Unlock()
+	for _, c := range append([]chan struct{}{s.changed}, followers...) {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
 	}
 }
 
 func (s *Supervisor) setState(state, lastError string) {
 	s.mu.Lock()
 	changed := s.state != state
+	from, since := s.state, s.since
 	if changed {
 		s.state = state
 		s.since = time.Now()
@@ -125,6 +181,7 @@ func (s *Supervisor) setState(state, lastError string) {
 	}
 	s.mu.Unlock()
 	if changed {
+		s.note("state", diag.Fields{"from": from, "to": state, "lasted_s": int(time.Since(since).Seconds()), "error": lastError})
 		s.signalChange()
 	}
 }
@@ -149,6 +206,11 @@ func (s *Supervisor) Run(ctx context.Context) {
 	// outlives the daemon holding the store lock.
 	defer s.pairWG.Wait()
 	defer s.CancelPairing()
+	// A pairing cancelled by the stop ends in Exclusive's startSync, which
+	// waits for this loop to launch sync again; it never will once ctx ends.
+	s.stopping.Store(false)
+	stopWatch := context.AfterFunc(ctx, func() { s.stopping.Store(true) })
+	defer stopWatch()
 	s.reclaimOrphan()
 	backoff := 2 * time.Second
 	for ctx.Err() == nil {
@@ -160,7 +222,8 @@ func (s *Supervisor) Run(ctx context.Context) {
 			continue
 		}
 
-		if paired, err := s.paired(ctx); err != nil || !paired {
+		paired, phone, err := s.paired(ctx)
+		if err != nil || !paired {
 			if err != nil {
 				s.setState("error", err.Error())
 			} else {
@@ -169,9 +232,27 @@ func (s *Supervisor) Run(ctx context.Context) {
 			s.waitWake(ctx, 15*time.Second)
 			continue
 		}
+		// Paired as another number than the stored history's: its
+		// conversations go before sync stores the new number's.
+		if g := s.historyGuard(); g != nil && phoneOf(phone) != "" && g.Changed(ctx, phoneOf(phone)) {
+			s.ops.Lock()
+			err := s.clearIfAnotherNumber(ctx, phone)
+			s.ops.Unlock()
+			if err != nil {
+				s.setState("error", err.Error())
+				s.waitWake(ctx, 15*time.Second)
+				continue
+			}
+		}
 
 		started := time.Now()
-		err := s.runOnce(ctx)
+		err = s.runOnce(ctx)
+		s.mu.Lock()
+		wanted, reason := s.want, s.pausedFor
+		s.mu.Unlock()
+		s.diag.FlushCounts()
+		s.note("sync_exited", diag.Fields{"error": err, "ran_s": int(time.Since(started).Seconds()),
+			"requested": !wanted || ctx.Err() != nil, "reason": reason, "app_stopping": ctx.Err() != nil})
 		if ctx.Err() != nil {
 			return
 		}
@@ -200,8 +281,10 @@ func (s *Supervisor) Run(ctx context.Context) {
 			backoff = 2 * time.Second
 		}
 		if s.reclaimOrphan() {
+			s.note("orphan_wacli_stopped", nil)
 			backoff = 2 * time.Second
 		}
+		s.note("restart_scheduled", diag.Fields{"wait_ms": backoff.Milliseconds(), "restarts": s.Status().Restarts})
 		s.waitWake(ctx, backoff)
 		backoff = min(backoff*2, time.Minute)
 	}
@@ -224,16 +307,28 @@ func (s *Supervisor) nudge() {
 	}
 }
 
-func (s *Supervisor) paired(ctx context.Context) (bool, error) {
+func (s *Supervisor) paired(ctx context.Context) (bool, string, error) {
 	var status struct {
-		Authenticated bool `json:"authenticated"`
+		Authenticated bool   `json:"authenticated"`
+		Phone         string `json:"phone"`
 	}
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if err := s.cli.Decode(cctx, &status, "--read-only", "auth", "status"); err != nil {
-		return false, err
+	err := s.cli.Decode(cctx, &status, "--read-only", "auth", "status")
+	// Sync is down here; if no exclusive operation holds the store either,
+	// roll back the write a stopped wacli left half done, and read again.
+	if s.blockedByJournal(err) && !s.journalTried.Load() && s.ops.TryLock() {
+		s.journalTried.Store(true)
+		if s.settleSession(ctx) == nil {
+			err = s.cli.Decode(cctx, &status, "--read-only", "auth", "status")
+		}
+		s.ops.Unlock()
 	}
-	return status.Authenticated, nil
+	if err != nil {
+		return false, "", err
+	}
+	s.journalTried.Store(false)
+	return status.Authenticated, status.Phone, nil
 }
 
 // runOnce starts sync and blocks until it exits.
@@ -243,7 +338,7 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 	args = append(args, s.webhook...)
 	s.mu.Unlock()
 	cmd := exec.Command(s.cli.Bin, args...)
-	cmd.Env = append(os.Environ(), "WACLI_STORE_DIR="+s.cli.StoreDir, "NO_COLOR=1")
+	cmd.Env = s.cli.env()
 	// Its own process group, so a stop reaches every process it started, and a
 	// bounded wait for its pipes, so a stray child cannot hang the supervisor.
 	platform.Prepare(cmd)
@@ -269,8 +364,11 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 	exited := make(chan struct{})
 	s.proc, s.exited = cmd.Process, exited
 	s.state, s.since = "starting", time.Now()
+	webhook := len(s.webhook) > 0
 	s.mu.Unlock()
 	s.signalChange()
+	// The flags, never the webhook's address or secret.
+	s.note("sync_started", diag.Fields{"pid": cmd.Process.Pid, "flags": syncFlags(args), "webhook": webhook})
 
 	// A stop of the daemon interrupts sync, and gives it the same 20 seconds
 	// a pause does to close its store before it is killed.
@@ -303,8 +401,13 @@ func (s *Supervisor) readEvents(r io.Reader) {
 			Data  map[string]any `json:"data"`
 		}
 		if json.Unmarshal(scanner.Bytes(), &ev) != nil || ev.Event == "" {
+			// whatsmeow's own errors, which wacli prints as plain lines.
+			if line := strings.TrimSpace(scanner.Text()); line != "" {
+				s.note("wacli_stderr", diag.Fields{"line": line})
+			}
 			continue
 		}
+		s.noteEvent(ev.Event, ev.Data)
 		if ev.Event == "progress" || ev.Event == "history_sync" {
 			// Frequent and uninteresting once seen; keep only the latest.
 			s.mu.Lock()
@@ -353,6 +456,40 @@ func (s *Supervisor) readEvents(r io.Reader) {
 	}
 }
 
+// noteEvent writes a sync event to the diagnostic log. Presence and typing
+// of contacts, and history progress, come too often: they are counted.
+func (s *Supervisor) noteEvent(event string, data map[string]any) {
+	switch event {
+	case "presence", "chat_presence", "progress", "history_sync", "media_retry_progress":
+		s.count("wacli_" + event)
+		return
+	}
+	fields := diag.Fields{}
+	for k, v := range data {
+		fields[k] = v
+	}
+	s.mu.Lock()
+	l := s.diag
+	s.mu.Unlock()
+	l.Event("wacli", event, fields)
+}
+
+// syncFlags are sync's flag names and plain values, without the webhook's.
+func syncFlags(args []string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "--webhook") {
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+				i++
+			}
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 func (s *Supervisor) record(ev Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -362,21 +499,13 @@ func (s *Supervisor) record(ev Event) {
 	}
 }
 
-func (s *Supervisor) socketPath() string {
-	return filepath.Join(s.cli.StoreDir, ".send.sock")
-}
-
 func (s *Supervisor) socketReady() bool {
-	conn, err := net.DialTimeout("unix", s.socketPath(), 300*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	_ = conn.Close()
-	return true
+	return sendSocketReady(s.cli.StoreDir)
 }
 
 // stopSync stops the sync process and keeps it down until startSync.
 func (s *Supervisor) stopSync(reason string) {
+	s.note("sync_pausing", diag.Fields{"reason": reason})
 	s.mu.Lock()
 	s.want = false
 	s.pausedFor = reason
@@ -397,9 +526,10 @@ func (s *Supervisor) stopSync(reason string) {
 }
 
 // startSync lets sync run again and waits until it has been launched (or the
-// loop has decided it cannot run). Exclusive calls it while still holding the
-// operations lock, so a send queued behind a pause cannot slip in, take the
-// store lock itself, and make the restarting sync fail on it.
+// loop has decided it cannot run, or Run is stopping). Exclusive calls it
+// while still holding the operations lock, so a send queued behind a pause
+// cannot slip in, take the store lock itself, and make the restarting sync
+// fail on it.
 func (s *Supervisor) startSync() {
 	s.mu.Lock()
 	s.want = true
@@ -411,7 +541,7 @@ func (s *Supervisor) startSync() {
 		s.mu.Lock()
 		launched := s.proc != nil || s.state != "paused"
 		s.mu.Unlock()
-		if launched {
+		if launched || s.stopping.Load() {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -450,10 +580,16 @@ func (s *Supervisor) awaitDelegate(ctx context.Context) {
 // Exclusive stops sync, runs an operation that needs the store lock, and
 // starts sync again whatever the outcome.
 func (s *Supervisor) Exclusive(ctx context.Context, reason string, fn func(context.Context) error) error {
+	waited := time.Now()
 	s.ops.Lock()
 	defer s.ops.Unlock()
+	started := time.Now()
 	s.stopSync(reason)
-	defer s.startSync()
+	defer func() {
+		s.startSync()
+		s.note("sync_resumed", diag.Fields{"reason": reason, "stopped_ms": time.Since(started).Milliseconds()})
+	}()
+	s.note("exclusive_operation", diag.Fields{"reason": reason, "waited_ms": started.Sub(waited).Milliseconds()})
 	err := fn(ctx)
 	if IsLockError(err) {
 		// The lock is an flock the kernel releases as sync exits; give a

@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -25,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/i18n"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/platform"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/sidecar"
 )
@@ -41,20 +43,40 @@ const (
 	Label = "whisper.cpp large-v3-turbo (local)"
 )
 
+// modelURL is where the model comes from; tests point it elsewhere.
+var modelURL = ModelURL
+
+// RunTimeout is the most one transcription may take on this computer once it
+// starts. A CPU without a GPU the engine uses takes about as long as the audio
+// lasts, often more, so it is generous: what bounds the wait of an AI tool is
+// the MCP's own limit (mcp.Server), not this.
+var RunTimeout = time.Hour
+
 type Engine struct {
 	data string // the data folder: the programs go in bin/, the model in models/
 	dir  string // where the model lives
 
-	mu      sync.Mutex
-	install Install
-	busy    sync.Mutex // one transcription at a time: the GPU is shared
+	// envContextIgnored logs once that WHATSAPP_MCP_TRANSCRIPTION_CONTEXT
+	// does nothing while voice notes are transcribed here.
+	envContextIgnored sync.Once
+	mu                sync.Mutex
+	install           Install
+	// slot lets one transcription run at a time (the GPU, or the CPU, is
+	// shared); a caller waits for it only as long as its context allows.
+	slot chan struct{}
+
+	probeMu sync.Mutex
+	probe   RemoteStatus // the last check of the remote server, see RemoteStatus
+
+	testMu sync.Mutex
+	tested selfTestResult // the last run of the engine, on Windows (selftest.go)
 }
 
 // Install is the state of setting the engine up, for the panel.
 type Install struct {
 	State      string    `json:"state"` // idle, running, done, error
 	Step       string    `json:"step,omitempty"`
-	Downloaded int64     `json:"downloaded,omitempty"`
+	Downloaded int64     `json:"downloaded"`
 	Total      int64     `json:"total,omitempty"`
 	Error      string    `json:"error,omitempty"`
 	At         time.Time `json:"at,omitempty"`
@@ -73,11 +95,15 @@ type Status struct {
 	// or cpu, where a voice note takes about as long as it lasts.
 	Accel   string   `json:"accel,omitempty"`
 	Missing []string `json:"missing,omitempty"`
-	Install Install  `json:"install"`
+	// Unavailable is set when the engine is installed but does not run on
+	// this computer (UnavailableWindowsRuntime, UnavailableEngine); Ready is
+	// then false and Supported stays true.
+	Unavailable string  `json:"unavailable,omitempty"`
+	Install     Install `json:"install"`
 }
 
 func New(dataDir string) *Engine {
-	return &Engine{data: dataDir, dir: filepath.Join(dataDir, "models")}
+	return &Engine{data: dataDir, dir: filepath.Join(dataDir, "models"), slot: make(chan struct{}, 1)}
 }
 
 // tools finds the programs: the ones this app installed, checked against
@@ -124,7 +150,8 @@ func (e *Engine) Status() Status {
 	if s.Model == "" {
 		s.Missing = append(s.Missing, "modelo")
 	}
-	s.Ready = len(s.Missing) == 0
+	s.Unavailable = e.unavailable(s.Whisper)
+	s.Ready = len(s.Missing) == 0 && s.Unavailable == ""
 	e.mu.Lock()
 	s.Install = e.install
 	e.mu.Unlock()
@@ -147,7 +174,8 @@ func (e *Engine) setInstall(f func(*Install)) {
 var ErrInstalling = errors.New("the installation is already running")
 
 // StartInstall sets the engine up in the background: whisper-cli and ffmpeg
-// from this project's release when missing, then the model.
+// from this project's release when missing, a test that they run (on
+// Windows), then the model.
 func (e *Engine) StartInstall() error {
 	e.mu.Lock()
 	if e.install.State == "running" {
@@ -158,6 +186,9 @@ func (e *Engine) StartInstall() error {
 	e.mu.Unlock()
 	go func() {
 		err := e.installAll(context.Background())
+		if err != nil { // the panel says it in its own words; the original is here
+			log.Printf("transcription: the install failed: %v", err)
+		}
 		e.setInstall(func(i *Install) {
 			if err != nil {
 				i.State, i.Error = "error", err.Error()
@@ -194,22 +225,126 @@ func (e *Engine) InstallNow(ctx context.Context, out io.Writer) error {
 	}
 }
 
-func (e *Engine) installAll(ctx context.Context) error {
-	s := e.Status()
-	if s.Whisper == "" || s.FFmpeg == "" || s.Install.Error != "" {
-		pkg, ok := sidecar.ForThisSystem()
-		if !ok {
-			return fmt.Errorf("ainda não há transcrição local publicada para %s/%s", runtime.GOOS, runtime.GOARCH)
+// Outdated says the programs installed here are not the ones this version
+// of the app pins (sidecar.Outdated): installing again, or UpgradeIfOutdated,
+// replaces them.
+func (e *Engine) Outdated() bool { return sidecar.Outdated(e.data) }
+
+// UpgradeIfOutdated replaces, in the background, programs installed from an
+// archive this version no longer offers for this computer, so an update of
+// the app brings a new sidecars-N without the person installing again; and
+// it checks a CUDA engine, which needs the Visual C++ runtime, still starts,
+// moving to the CPU one when it does not. Only the programs: a missing model
+// is still fetched when the person installs. It says whether it started.
+func (e *Engine) UpgradeIfOutdated() bool {
+	if !e.Outdated() && sidecar.InstalledAccel(e.data) != "cuda" {
+		return false
+	}
+	e.mu.Lock()
+	if e.install.State == "running" {
+		e.mu.Unlock()
+		return false
+	}
+	e.install = Install{State: "running", At: time.Now()}
+	e.mu.Unlock()
+	go func() {
+		err := e.installPrograms(context.Background())
+		if err != nil {
+			log.Printf("transcription: replacing the programs failed: %v", err)
 		}
-		e.setInstall(func(i *Install) { i.Step, i.Downloaded, i.Total = "Baixando o whisper.cpp", 0, pkg.Size })
+		e.setInstall(func(i *Install) {
+			if err != nil {
+				i.State, i.Error = "error", err.Error()
+			} else {
+				i.State, i.Step = "done", ""
+			}
+		})
+	}()
+	return true
+}
+
+// installPrograms downloads an archive into bin/ when the programs are
+// missing, failed, do not start here, or came from an archive this version
+// no longer offers, and tests them (on Windows). It tries the candidates in
+// order (sidecar.Candidates, the kind already installed first, so an update
+// does not move a CPU install to the 660 MB CUDA one) and moves on when one
+// does not start: a CUDA engine without the Visual C++ runtime falls back to
+// the CPU one.
+func (e *Engine) installPrograms(ctx context.Context) error {
+	s := e.Status()
+	// Programs of ours that do not start here are fetched again: a copy
+	// damaged on disk, or one from before the archive was fixed. Programs
+	// the computer already had (Homebrew) are not ours to replace.
+	ours := s.Whisper != "" && filepath.Dir(s.Whisper) == sidecar.Dir(e.data)
+	failing := ours && s.Unavailable != ""
+	if !(s.Whisper == "" || s.FFmpeg == "" || s.Install.Error != "" || failing || e.Outdated()) {
+		if s.Unavailable != "" {
+			return unavailableError(s.Unavailable)
+		}
+		return nil
+	}
+	accel := ""
+	if ours {
+		accel = sidecar.InstalledAccel(e.data)
+	}
+	if failing && accel == "cuda" {
+		log.Printf("transcription: the CUDA engine installed here does not work (%s); switching to the CPU engine", s.Unavailable)
+	}
+	order := installOrder(sidecar.Candidates(), accel, func(p sidecar.Package) bool { return failing && sidecar.IsInstalled(e.data, p) })
+	if len(order) == 0 {
+		return errors.New(i18n.Tf("ainda não há transcrição local publicada para %s/%s", runtime.GOOS, runtime.GOARCH))
+	}
+	for i, pkg := range order {
+		e.setInstall(func(in *Install) {
+			in.Step, in.Downloaded, in.Total = i18n.T("Baixando o programa de transcrição"), 0, pkg.Size
+		})
 		err := sidecar.Install(ctx, e.data, pkg, func(done, total int64) {
-			e.setInstall(func(i *Install) { i.Downloaded, i.Total = done, total })
+			e.setInstall(func(in *Install) { in.Downloaded, in.Total = done, total })
 		})
 		if err != nil {
 			return err
 		}
+		// The small package is tested before the large model is fetched:
+		// on a computer where the engine cannot run, the model would be
+		// 574 MB for nothing.
+		if s = e.Status(); s.Unavailable == "" {
+			return nil
+		}
+		if i+1 < len(order) {
+			log.Printf("transcription: the %s engine does not work here (%s); switching to the %s engine", strings.ToUpper(pkg.Accel), s.Unavailable, strings.ToUpper(order[i+1].Accel))
+		}
 	}
-	if s.Model == "" {
+	return unavailableError(s.Unavailable)
+}
+
+// installOrder is the order to try the candidates in: those of the kind
+// already installed (accel) first, the rest as the manifest ranks them. The
+// installed archive that does not start (failed) is left out when there is
+// another to try, and tried again, last, when it is the only one.
+func installOrder(cands []sidecar.Package, accel string, failed func(sidecar.Package) bool) []sidecar.Package {
+	var same, other, again []sidecar.Package
+	for _, p := range cands {
+		switch {
+		case failed(p):
+			again = append(again, p)
+		case accel != "" && p.Accel == accel:
+			same = append(same, p)
+		default:
+			other = append(other, p)
+		}
+	}
+	out := append(same, other...)
+	if len(out) == 0 {
+		out = again
+	}
+	return out
+}
+
+func (e *Engine) installAll(ctx context.Context) error {
+	if err := e.installPrograms(ctx); err != nil {
+		return err
+	}
+	if s := e.Status(); s.Model == "" {
 		if err := e.download(ctx); err != nil {
 			return err
 		}
@@ -221,18 +356,18 @@ func (e *Engine) download(ctx context.Context) error {
 	if err := os.MkdirAll(e.dir, 0o755); err != nil {
 		return err
 	}
-	e.setInstall(func(i *Install) { i.Step, i.Total = "Baixando o modelo de transcrição", modelSize })
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ModelURL, nil)
+	e.setInstall(func(i *Install) { i.Step, i.Total = i18n.T("Baixando o modelo de transcrição"), modelSize })
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, modelURL, nil)
 	if err != nil {
 		return err
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("não foi possível baixar o modelo: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("não foi possível baixar o modelo"), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("o download do modelo respondeu %s", resp.Status)
+		return errors.New(i18n.Tf("o download do modelo respondeu %s", resp.Status))
 	}
 	if resp.ContentLength > 0 {
 		e.setInstall(func(i *Install) { i.Total = resp.ContentLength })
@@ -263,32 +398,51 @@ func (e *Engine) download(ctx context.Context) error {
 		}
 		if rerr != nil {
 			f.Close()
-			return fmt.Errorf("o download do modelo parou: %w", rerr)
+			return fmt.Errorf("%s: %w", i18n.T("o download do modelo parou"), rerr)
 		}
 	}
 	if err := f.Close(); err != nil {
 		return err
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != modelSHA256 {
-		return fmt.Errorf("o modelo baixado não confere (%d bytes, sha256 %s); tente de novo", n, got)
+		return errors.New(i18n.Tf("o modelo baixado não confere (%d bytes, sha256 %s); tente de novo", n, got))
 	}
 	return os.Rename(tmp, e.modelPath())
 }
 
 // Transcribe turns an audio file into text. prompt is the conversation's
 // context, which Whisper uses to spell names and terms; language is an
-// ISO-639-1 code or empty for automatic detection.
+// ISO-639-1 code or empty for automatic detection. Its errors reach the AI
+// through transcribe_audio, so they do not follow the panel's language.
 func (e *Engine) Transcribe(ctx context.Context, audio, language, prompt string) (string, error) {
+	text, _, err := e.transcribe(ctx, audio, language, prompt)
+	return text, err
+}
+
+// transcribe is Transcribe that also says how long the voice note is, in
+// seconds, for the transcription server's verbose answer.
+func (e *Engine) transcribe(ctx context.Context, audio, language, prompt string) (string, float64, error) {
 	s := e.Status()
-	if !s.Ready {
-		return "", fmt.Errorf("a transcrição local não está instalada (falta: %s)", strings.Join(s.Missing, ", "))
+	if s.Unavailable != "" {
+		return "", 0, unavailableError(s.Unavailable)
 	}
-	e.busy.Lock()
-	defer e.busy.Unlock()
+	if !s.Ready {
+		return "", 0, fmt.Errorf("a transcrição local não está instalada (falta: %s)", strings.Join(s.Missing, ", "))
+	}
+	select {
+	case e.slot <- struct{}{}:
+	case <-ctx.Done():
+		return "", 0, fmt.Errorf("the transcription waited for its turn and gave up: %w", ctx.Err())
+	}
+	defer func() { <-e.slot }()
+	// The run's own limit starts once it has the engine, not while it waits:
+	// on a slow processor a long voice note takes many minutes.
+	ctx, cancel := context.WithTimeout(ctx, RunTimeout)
+	defer cancel()
 
 	dir, err := os.MkdirTemp("", "wamcp-asr-")
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer os.RemoveAll(dir)
 	wav := filepath.Join(dir, "audio.wav")
@@ -296,7 +450,10 @@ func (e *Engine) Transcribe(ctx context.Context, audio, language, prompt string)
 	conv := exec.CommandContext(ctx, s.FFmpeg, "-nostdin", "-loglevel", "error", "-i", audio, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav)
 	platform.Background(conv)
 	if out, err := conv.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("ffmpeg não conseguiu ler o áudio: %s", lastLines(string(out), 2))
+		if missingRuntime(err) {
+			return "", 0, fmt.Errorf("%w: ffmpeg cannot start (%s)", ErrUnavailable, exitDetail(err))
+		}
+		return "", 0, fmt.Errorf("ffmpeg não conseguiu ler o áudio: %s", failureText(out, err, 2))
 	}
 	if language == "" {
 		language = "auto"
@@ -307,7 +464,10 @@ func (e *Engine) Transcribe(ctx context.Context, audio, language, prompt string)
 	if s.Accel == "cpu" {
 		threads = max(2, runtime.NumCPU()-1)
 	}
-	args := []string{"-m", s.Model, "-f", wav, "-l", language, "-otxt", "-of", base, "-np", "-nt",
+	// No -nt: without timestamps whisper.cpp moves on a whole 30-second window
+	// each time, and whatever the window held after the model stopped is lost
+	// (a third of an 8-minute voice note). The .txt has no timestamps anyway.
+	args := []string{"-m", s.Model, "-f", wav, "-l", language, "-otxt", "-of", base, "-np",
 		"-t", fmt.Sprint(threads)}
 	if p := strings.TrimSpace(prompt); p != "" {
 		args = append(args, "--prompt", p)
@@ -315,13 +475,23 @@ func (e *Engine) Transcribe(ctx context.Context, audio, language, prompt string)
 	run := exec.CommandContext(ctx, s.Whisper, args...)
 	platform.Background(run)
 	if out, err := run.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("whisper.cpp falhou: %s", lastLines(string(out), 3))
+		if missingRuntime(err) {
+			log.Printf("transcription: the engine does not start on this computer (%s)", exitDetail(err))
+			e.markUnavailable(s.Whisper, UnavailableWindowsRuntime)
+			return "", 0, unavailableError(UnavailableWindowsRuntime)
+		}
+		return "", 0, fmt.Errorf("whisper.cpp falhou: %s", failureText(out, err, 3))
 	}
 	text, err := os.ReadFile(base + ".txt")
 	if err != nil {
-		return "", fmt.Errorf("whisper.cpp não devolveu texto: %w", err)
+		return "", 0, fmt.Errorf("whisper.cpp não devolveu texto: %w", err)
 	}
-	return cleanTranscript(string(text)), nil
+	// 16 kHz mono, 16 bits a sample: 32000 bytes a second after the header.
+	var seconds float64
+	if fi, err := os.Stat(wav); err == nil && fi.Size() > 44 {
+		seconds = float64(fi.Size()-44) / 32000
+	}
+	return cleanTranscript(string(text)), seconds, nil
 }
 
 // cleanTranscript joins Whisper's segments into one paragraph and drops the

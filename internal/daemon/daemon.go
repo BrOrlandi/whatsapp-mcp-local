@@ -15,19 +15,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/diag"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/httpserver"
-	"github.com/BrOrlandi/whatsapp-mcp-local/internal/index"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/i18n"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localasr"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localkey"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/mcp"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/panel"
-	"github.com/BrOrlandi/whatsapp-mcp-local/internal/state"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/public"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/wacli"
-	"github.com/BrOrlandi/whatsapp-mcp-local/internal/webhook"
 )
 
 type Config struct {
@@ -48,6 +50,13 @@ type Config struct {
 	// Panel adjusts the control panel before it is served, for the app to
 	// plug in what only it can do.
 	Panel func(*panel.Panel)
+	// CommandLine is set by the command line, which has no app window: the
+	// health checks' fixes name its commands.
+	CommandLine bool
+	// Public is the server mode: a second listener, where everything asks
+	// for a sign-in. Nil, as for everyone who does not set
+	// WHATSAPP_MCP_PUBLIC_URL, there is only the local listener.
+	Public *public.Config
 }
 
 // Daemon is a running gateway.
@@ -56,25 +65,29 @@ type Daemon struct {
 	logger *slog.Logger
 	cancel context.CancelFunc
 
-	cli    *wacli.CLI
-	idx    *index.Index
-	st     *state.State
-	sup    *wacli.Supervisor
-	server *mcp.Server
-	panel  *panel.Panel
-	routes *http.ServeMux
+	// primary is the main number, the one the panel and the tray show.
+	// accounts holds it first, then any further numbers.
+	primary *Account
+	panel   *panel.Panel
+	routes  *http.ServeMux
+	// patterns are the routes registered, for the test that requires each
+	// one to be classified.
+	patterns []string
 
-	hooks      *webhook.Manager
-	relay      *webhook.Relay
-	webhooksOn bool
-
-	syncDone  chan struct{}
 	watchDone chan struct{}
 
+	// diag is the diagnostic log the panel exports, or nil.
+	diag *diag.Log
+
 	mu        sync.Mutex
+	accounts  []*Account
 	port      int
 	srv       *http.Server
 	listenErr *PortProblem
+	// public and publicSrv are the server mode's listener, nil without it.
+	public     *public.Server
+	publicSrv  *http.Server
+	publicAddr string
 
 	watch watchers
 }
@@ -101,10 +114,8 @@ func Start(cfg Config) (*Daemon, error) {
 			return nil, fmt.Errorf("%w (%s)", ErrWacliMissing, cfg.WacliBin)
 		}
 	}
-	for _, dir := range []string{cfg.StoreDir, cfg.DataDir} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, fmt.Errorf("cannot create %s: %w", dir, err)
-		}
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("cannot create %s: %w", cfg.DataDir, err)
 	}
 
 	// Claim the port before starting sync, so the command line fails here
@@ -119,42 +130,93 @@ func Start(cfg Config) (*Daemon, error) {
 		logger.Warn("the MCP port is taken; WhatsApp runs, the MCP waits for another port", "port", cfg.Port, "error", err)
 	}
 
-	d := &Daemon{cfg: cfg, logger: logger, port: cfg.Port, listenErr: problem,
-		syncDone: make(chan struct{}), watchDone: make(chan struct{})}
-	d.cli = &wacli.CLI{Bin: cfg.WacliBin, StoreDir: cfg.StoreDir}
-	if d.idx, err = index.Open(filepath.Join(cfg.StoreDir, "wacli.db")); err != nil {
-		closeQuietly(ln)
-		return nil, err
-	}
-	if d.st, err = state.Open(cfg.DataDir); err != nil {
-		d.idx.Close()
-		closeQuietly(ln)
-		return nil, err
+	// The public listener's address is claimed here too: in server mode, a
+	// taken port stops the service rather than leaving it unreachable.
+	var publicLn net.Listener
+	if cfg.Public != nil {
+		if publicLn, err = net.Listen("tcp", cfg.Public.Listen); err != nil {
+			closeQuietly(ln)
+			return nil, fmt.Errorf("cannot listen on %s for the public address: %w", cfg.Public.Listen, err)
+		}
 	}
 
+	d := &Daemon{cfg: cfg, logger: logger, port: cfg.Port, listenErr: problem, watchDone: make(chan struct{})}
+	// In the data folder, on every system (the command line's log on Linux
+	// is the journal, not a file), so erasing the data erases it too.
+	if d.diag, err = diag.Open(filepath.Join(cfg.DataDir, "logs", "diagnostics"), cfg.DataDir); err != nil {
+		logger.Warn("the diagnostic log is off", "error", err)
+		d.diag = nil
+	}
+	d.diag.Event("app", "started", diag.Fields{"version": mcp.Version, "wacli": wacli.Version(context.Background(), cfg.WacliBin),
+		"os": runtime.GOOS + "/" + runtime.GOARCH, "command_line": cfg.CommandLine})
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
-	d.sup = wacli.NewSupervisor(d.cli, logger)
-	d.startWebhooks(ctx)
-	go func() {
-		d.sup.Run(ctx)
-		close(d.syncDone)
-	}()
 
+	// Transcription models and programs are shared by every number.
 	asr := localasr.New(cfg.DataDir)
-	d.server = mcp.New(mcp.Config{CLI: d.cli, Supervisor: d.sup, Index: d.idx, State: d.st, Logger: logger,
-		BaseURL: baseURL(cfg.Port), MediaDir: filepath.Join(cfg.DataDir, "media"), ExportDir: filepath.Join(cfg.DataDir, "exports"), ASR: asr})
-	d.panel = &panel.Panel{Server: d.server, Supervisor: d.sup, Index: d.idx, State: d.st, Token: cfg.Token,
-		Endpoint: d.MCPURL, Desktop: cfg.Desktop, LogPath: cfg.LogPath, MCPProblem: d.PortProblem}
+	// An update of the app can pin new transcription programs (sidecars-N):
+	// the ones installed are replaced now, not when a voice note fails.
+	asr.UpgradeIfOutdated()
+	primary, err := d.startAccount(ctx, AccountSpec{StoreDir: cfg.StoreDir, DataDir: cfg.DataDir}, asr)
+	if err != nil {
+		cancel()
+		closeQuietly(ln)
+		closeQuietly(publicLn)
+		return nil, err
+	}
+	d.primary, d.accounts = primary, []*Account{primary}
+
+	d.panel = &panel.Panel{Server: primary.server, Supervisor: primary.sup, Index: primary.idx, State: primary.st, History: primary.history, Token: cfg.Token,
+		Endpoint: d.MCPURL, Desktop: cfg.Desktop, LogPath: cfg.LogPath, MCPProblem: d.PortProblem, DataDir: cfg.DataDir, Diag: d.diag}
+	if cfg.Public != nil {
+		d.panel.PublicURL = cfg.Public.Origin
+		d.panel.InternalURL = internalURL(cfg.Public.Listen)
+	}
 	if cfg.Panel != nil {
 		cfg.Panel(d.panel)
 	}
-	register := func(mux *http.ServeMux) {
+	register := func(mux httpserver.Mux) {
 		d.panel.Register(mux)
-		d.panel.RegisterWebhooks(mux, d.hooks, d.webhooksOn)
+		d.panel.RegisterWebhooks(mux, primary.hooks, primary.webhooksOn)
 	}
-	d.routes = httpserver.Routes(d.server, httpserver.Options{Token: cfg.Token, Logger: logger, Register: register})
+	// The tools 1.9 saw, by name, become uses of the connections list, once.
+	if err := primary.st.MigrateClientUses(context.Background(), cfg.Public != nil); err != nil {
+		logger.Warn("could not copy the tools seen before into the connections list", "error", err)
+	}
+	keys := localkey.NewChecker(primary.st)
+	d.routes, d.patterns = httpserver.RoutesWithPatterns(primary.server, httpserver.Options{Token: cfg.Token, Logger: logger, Register: register,
+		LocalKey: keys.Check, AskPermission: d.panel.AskNewTools, ResourceMetadata: panel.ResourceMetadata})
 
+	if cfg.Public != nil {
+		d.public = public.New(cfg.Public, d.routes, logger)
+		d.public.UseState(primary.st)
+		// A server that comes from a 2.0.0-beta keeps the keys it had.
+		added, found, err := public.ImportLegacyKeys(context.Background(), primary.st, filepath.Join(cfg.DataDir, public.LegacyKeysFile), time.Now())
+		if err != nil {
+			logger.Warn("could not read the API keys of the earlier version", "error", err)
+		}
+		if found > 0 {
+			d.public.AcceptEarlierKeys()
+		}
+		if added > 0 {
+			logger.Info("kept the API keys of the earlier version", "keys", added)
+		}
+		d.public.UseMediaLinks(primary.server.Links().Live)
+		d.public.UseUploadTickets(primary.server.UploadTicketLive)
+		d.public.UsePhone(func(ctx context.Context) string { phone, _ := primary.idx.Names.Own(ctx); return phone })
+		d.panel.Logins = d.public.Logins
+		d.publicSrv, d.publicAddr = public.NewHTTPServer(d.public), publicLn.Addr().String()
+		go func() {
+			if err := d.publicSrv.Serve(publicLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("the public listener stopped", "error", err)
+			}
+		}()
+		logger.Info("serving the public address", "url", cfg.Public.URL.String(), "listen", publicLn.Addr().String())
+		if public.Unencrypted(cfg.Public.Origin) {
+			logger.Warn("the public address is http://, not https://: the panel password, the API keys and the messages travel over it unencrypted. "+
+				"Put an HTTPS proxy or tunnel in front and set "+public.EnvURL+" to its https:// address", "url", cfg.Public.URL.String())
+		}
+	}
 	if ln != nil {
 		d.serve(ln)
 		logger.Info("serving MCP", "url", d.MCPURL(), "wacli", cfg.WacliBin, "store", cfg.StoreDir, "token", cfg.Token != "")
@@ -191,7 +253,17 @@ func (d *Daemon) serve(ln net.Listener) {
 // answering, and the databases are closed.
 func (d *Daemon) Stop() {
 	d.cancel()
-	<-d.syncDone
+	accounts := d.Accounts()
+	var wg sync.WaitGroup
+	for _, a := range accounts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a.cancel()
+			<-a.syncDone
+		}()
+	}
+	wg.Wait()
 	<-d.watchDone
 	d.mu.Lock()
 	srv := d.srv
@@ -200,11 +272,33 @@ func (d *Daemon) Stop() {
 	if srv != nil {
 		httpserver.Shutdown(srv)
 	}
-	if d.relay != nil {
-		_ = d.relay.Close()
+	if d.publicSrv != nil {
+		httpserver.Shutdown(d.publicSrv)
 	}
-	d.st.Close()
-	d.idx.Close()
+	for _, a := range accounts {
+		a.stop()
+	}
+	d.diag.Event("app", "stopped", nil)
+	d.diag.Close()
+}
+
+// Diag is the diagnostic log, or nil when it could not be opened.
+func (d *Daemon) Diag() *diag.Log { return d.diag }
+
+// Accounts are the numbers the daemon runs, the main one first.
+func (d *Daemon) Accounts() []*Account {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]*Account(nil), d.accounts...)
+}
+
+// Primary is the main number.
+func (d *Daemon) Primary() *Account { return d.primary }
+
+func (d *Daemon) accountCount() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.accounts)
 }
 
 // Port is the port the MCP is configured for.
@@ -227,12 +321,28 @@ func (d *Daemon) PortProblem() *PortProblem {
 // HTTPHandler is what the loopback listener serves, guard included.
 func (d *Daemon) HTTPHandler() http.Handler { return httpserver.Guard(d.routes, d.logger) }
 
+// PublicHandler is what the public listener serves, or nil without the
+// server mode.
+func (d *Daemon) PublicHandler() http.Handler {
+	if d.public == nil {
+		return nil
+	}
+	return d.public
+}
+
+// PublicAddr is where the public listener answers, empty without the server
+// mode.
+func (d *Daemon) PublicAddr() string {
+	return d.publicAddr
+}
+
 // AppHandler is what the app's window loads, in memory: the same routes,
 // trusted as the panel's own page.
 func (d *Daemon) AppHandler() http.Handler { return panel.Internal(d.routes) }
 
-// Supervisor is wacli's supervisor, for the app's own lifecycle.
-func (d *Daemon) Supervisor() *wacli.Supervisor { return d.sup }
+// Supervisor is the main number's wacli supervisor, for the app's own
+// lifecycle.
+func (d *Daemon) Supervisor() *wacli.Supervisor { return d.primary.sup }
 
 // Panel is the control panel.
 func (d *Daemon) Panel() *panel.Panel { return d.panel }
@@ -241,7 +351,7 @@ func (d *Daemon) Panel() *panel.Panel { return d.panel }
 type ErrPortInUse struct{ Port int }
 
 func (e ErrPortInUse) Error() string {
-	return fmt.Sprintf("a porta %d já está em uso por outro programa", e.Port)
+	return i18n.Tf("a porta %d já está em uso por outro programa", e.Port)
 }
 
 // SetPort moves the MCP to another port without touching WhatsApp: the new
@@ -249,7 +359,7 @@ func (e ErrPortInUse) Error() string {
 // none, and when the new port is taken the old one keeps answering.
 func (d *Daemon) SetPort(port int) error {
 	if port < 1024 || port > 65535 {
-		return fmt.Errorf("a porta precisa ser um número de 1024 a 65535")
+		return errors.New(i18n.T("a porta precisa ser um número de 1024 a 65535"))
 	}
 	d.mu.Lock()
 	same := port == d.port && d.srv != nil
@@ -265,7 +375,9 @@ func (d *Daemon) SetPort(port int) error {
 	old := d.srv
 	d.port, d.srv, d.listenErr = port, nil, nil
 	d.mu.Unlock()
-	d.server.SetBaseURL(baseURL(port))
+	for _, a := range d.Accounts() {
+		a.server.SetBaseURL(baseURL(port))
+	}
 	d.serve(ln)
 	if old != nil {
 		go httpserver.Shutdown(old)
@@ -300,26 +412,18 @@ func describePortProblem(port int) *PortProblem {
 	return p
 }
 
-// startWebhooks opens the relay sync posts new messages to and starts
-// delivering them to the configured webhooks. A wacli too old to post
-// messages leaves webhooks off rather than failing sync on an unknown flag.
-func (d *Daemon) startWebhooks(ctx context.Context) {
-	d.hooks = webhook.New(d.st, d.logger, mcp.Version, d.idx.Names.Same)
-	relay, err := webhook.NewRelay(d.hooks, d.idx.Names)
+// internalURL is the public listener's address as the server's own network
+// sees it: the listener's host and port, or this machine's name (in Docker,
+// the container's) when it listens on every interface.
+func internalURL(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
-		d.logger.Warn("webhooks are off: no loopback port for the relay", "error", err)
-		return
+		return ""
 	}
-	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if !d.cli.Supports(cctx, "--webhook-events", "sync") {
-		d.logger.Warn("webhooks are off: this wacli cannot post new messages", "wacli", d.cfg.WacliBin)
-		_ = relay.Close()
-		return
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		if host, err = os.Hostname(); err != nil || host == "" {
+			return ""
+		}
 	}
-	d.relay, d.webhooksOn = relay, true
-	d.sup.SetWebhook(relay.URL(), relay.Secret())
-	if err := d.hooks.Start(ctx); err != nil {
-		d.logger.Warn("could not load the webhooks", "error", err)
-	}
+	return "http://" + net.JoinHostPort(host, port)
 }

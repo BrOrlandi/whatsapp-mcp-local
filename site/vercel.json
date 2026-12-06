@@ -5,7 +5,19 @@
   "headers": [
     {
       "source": "/assets/(.*)",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, must-revalidate" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, must-revalidate"
+        }
+      ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/changelog",
+      "destination": "https://github.com/BrOrlandi/whatsapp-mcp-local/releases",
+      "permanent": false
     }
   ]
 }

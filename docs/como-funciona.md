@@ -55,7 +55,7 @@ janela e sem a bandeja, como serviço do sistema.
   acontece quando o computador desliga ou a sessão do usuário termina.
 - **Instância única.** Abrir o app de novo só traz a janela da instância que já
   está rodando.
-- **O wacli vem dentro do app**, numa versão fixa e testada (hoje a 0.20.0). Ele
+- **O wacli vem dentro do app**, numa versão fixa e testada (hoje a 0.27.0). Ele
   só muda quando sai uma versão nova do app.
 - **Abrir com o sistema.** No macOS 13 ou mais novo, um item de início
   (SMAppService), que aparece em *Ajustes › Geral › Itens de Início*; antes
@@ -85,7 +85,10 @@ celular precisa estar com internet, e cada pedido recua mais um trecho.
 ## Transcrição de áudios
 
 Os áudios são transcritos no próprio computador com o whisper.cpp e o modelo
-large-v3-turbo, usando a conversa como contexto, e só quando você pede: na GPU
+large-v3-turbo, usando os nomes da conversa como contexto (o
+[nível de contexto](transcricao.md#o-nível-de-contexto) só é escolhido no painel
+quando o áudio vai para um servidor ou para a OpenAI),
+e só quando você pede: na GPU
 do Mac, numa placa NVIDIA no Windows, ou no processador. O caminho completo, do pedido à revisão pelo Claude, está em
 [transcricao.md](transcricao.md).
 
@@ -143,7 +146,7 @@ Logs do serviço: `~/Library/Logs/whatsapp-mcp.log` (macOS) ou
 ## Tools
 
 A aba **Funções** do painel lista as tools direto do servidor. Em relação
-ao [WhatsApp MCP hospedado](https://github.com/BrOrlandi/whatsapp-mcp):
+ao [WhatsApp MCP hospedado](https://github.com/BrOrlandi/whatsapp-mcp-server):
 
 | Diferença | Por quê |
 |---|---|

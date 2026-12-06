@@ -10,9 +10,10 @@ import (
 	"time"
 )
 
-// mediaLinks hands out short-lived URLs for downloaded files. The token is the
-// only thing that grants access, it expires in minutes, and it is served only
-// on the loopback listener.
+// mediaLinks hands out short-lived URLs for downloaded files. The token (192
+// random bits) is the only thing that grants access, and it expires in
+// minutes. On the server mode's public address it is the only credential the
+// link needs.
 type mediaLinks struct {
 	mu    sync.Mutex
 	links map[string]mediaLink
@@ -42,6 +43,22 @@ func (l *mediaLinks) add(path, mime string, ttl time.Duration) string {
 	return token
 }
 
+// Add hands out a link to a file for ttl, and returns its token: the path
+// is /media/<token>.
+func (l *mediaLinks) Add(path, mime string, ttl time.Duration) string { return l.add(path, mime, ttl) }
+
+// Live reports whether a /media/ path is a link that still works.
+func (l *mediaLinks) Live(path string) bool {
+	token, ok := strings.CutPrefix(path, "/media/")
+	if !ok || token == "" {
+		return false
+	}
+	l.mu.Lock()
+	link, ok := l.links[token]
+	l.mu.Unlock()
+	return ok && time.Now().Before(link.expires)
+}
+
 // ServeHTTP answers GET /media/{token}.
 func (l *mediaLinks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimPrefix(r.URL.Path, "/media/")
@@ -55,6 +72,8 @@ func (l *mediaLinks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if link.mime != "" {
 		w.Header().Set("Content-Type", link.mime)
 	}
+	// The type is the one WhatsApp gave; a browser must not guess another.
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(link.path)+`"`)
 	http.ServeFile(w, r, link.path)
 }

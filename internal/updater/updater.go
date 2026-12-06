@@ -19,11 +19,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/i18n"
 )
 
 // Phases of an update.
@@ -79,6 +82,9 @@ type Updater struct {
 	// Target says what is installed and how to replace it; the default is
 	// worked out from the running program.
 	Target Target
+	// DownloadPage is where a person downloads a new version by hand, the
+	// State's Page. Empty, it is the release's page on GitHub.
+	DownloadPage string
 
 	mu       sync.Mutex
 	state    State
@@ -90,7 +96,11 @@ type Updater struct {
 }
 
 // ErrBusy means an update is already being downloaded or installed.
-var ErrBusy = errors.New("a atualização já está em andamento")
+var ErrBusy error = busyError{}
+
+type busyError struct{}
+
+func (busyError) Error() string { return i18n.T("a atualização já está em andamento") }
 
 // Apply downloads, checks and installs the new version, once at a time: a
 // second call while one runs returns ErrBusy at once. The phase becomes
@@ -104,7 +114,7 @@ func (u *Updater) Apply(ctx context.Context) error {
 	}
 	if u.latest == nil {
 		u.mu.Unlock()
-		return errors.New("nenhuma versão nova para instalar")
+		return errors.New(i18n.T("nenhuma versão nova para instalar"))
 	}
 	u.applying = true
 	u.state.Phase, u.state.Progress, u.state.Error = Downloading, 0, ""
@@ -123,9 +133,11 @@ func (u *Updater) Apply(ctx context.Context) error {
 // Target is the installed app this updater replaces.
 type Target struct {
 	// Kind is dmg (a macOS .app), setup (the Windows installer), appimage,
-	// or deb (installed by a package manager, updated by hand).
+	// deb (installed by a package manager, updated by hand), or cli (the
+	// command line's own program, on macOS and Linux).
 	Kind string
-	// Path is the .app bundle or the AppImage file; unused for setup.
+	// Path is the .app bundle, the AppImage file or the command line's
+	// program; unused for setup.
 	Path string
 }
 
@@ -160,6 +172,10 @@ func (t Target) assetName() string {
 			arch = "aarch64"
 		}
 		return "WhatsApp-MCP-" + arch + ".AppImage"
+	case "cli":
+		if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+			return "whatsapp-mcp_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"
+		}
 	}
 	return ""
 }
@@ -167,7 +183,7 @@ func (t Target) assetName() string {
 // Enabled reports whether this build can update itself: a tagged version,
 // installed in a way the updater knows.
 func (u *Updater) Enabled() bool {
-	_, ok := parseVersion(u.Version)
+	_, _, ok := parseVersion(u.Version)
 	return ok && u.Repo != "" && u.Target.Kind != ""
 }
 
@@ -227,6 +243,7 @@ func (u *Updater) Check(ctx context.Context) (bool, error) {
 	now := time.Now()
 	if err != nil {
 		u.set(func(s *State) { s.Phase, s.Error, s.CheckedAt = Failed, err.Error(), now })
+		u.logger().Warn("update check failed", "error", err) // the panel shows a plain sentence
 		return false, err
 	}
 	if rel == nil || !newer(rel.Tag, u.Version) {
@@ -235,7 +252,7 @@ func (u *Updater) Check(ctx context.Context) (bool, error) {
 	}
 	latest := strings.TrimPrefix(rel.Tag, "v")
 	if u.Target.Kind == "deb" {
-		u.set(func(s *State) { s.Phase, s.Latest, s.Page, s.CheckedAt = Manual, latest, rel.Page, now })
+		u.set(func(s *State) { s.Phase, s.Latest, s.Page, s.CheckedAt = Manual, latest, u.page(rel), now })
 		return true, nil
 	}
 	want := u.Target.assetName()
@@ -246,17 +263,26 @@ func (u *Updater) Check(ctx context.Context) (bool, error) {
 		}
 	}
 	if found == nil {
-		err := fmt.Errorf("a versão %s não tem o arquivo %s", latest, want)
+		err := errors.New(i18n.Tf("a versão %s não tem o arquivo %s", latest, want))
 		u.set(func(s *State) {
-			s.Phase, s.Error, s.Latest, s.Page, s.CheckedAt = Failed, err.Error(), latest, rel.Page, now
+			s.Phase, s.Error, s.Latest, s.Page, s.CheckedAt = Failed, err.Error(), latest, u.page(rel), now
 		})
+		u.logger().Warn("update check failed", "error", err)
 		return false, err
 	}
 	u.mu.Lock()
 	u.latest, u.file = rel, *found
-	u.state = State{Phase: Available, Latest: latest, Page: rel.Page, CheckedAt: now}
+	u.state = State{Phase: Available, Latest: latest, Page: u.page(rel), CheckedAt: now}
 	u.mu.Unlock()
 	return true, nil
+}
+
+// page is where the new version is downloaded by hand.
+func (u *Updater) page(rel *release) string {
+	if u.DownloadPage != "" {
+		return u.DownloadPage
+	}
+	return rel.Page
 }
 
 func (u *Updater) fetchLatest(ctx context.Context) (*release, error) {
@@ -274,14 +300,14 @@ func (u *Updater) fetchLatest(ctx context.Context) (*release, error) {
 	defer cancel()
 	resp, err := u.client().Do(req.WithContext(ctx))
 	if err != nil {
-		return nil, fmt.Errorf("não foi possível consultar as versões: %w", err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("não foi possível consultar as versões"), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, nil // no release yet, or a private repository
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("o GitHub respondeu %s", resp.Status)
+		return nil, errors.New(i18n.Tf("o GitHub respondeu %s", resp.Status))
 	}
 	var rel release
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&rel); err != nil {
@@ -300,7 +326,7 @@ func (u *Updater) Download(ctx context.Context) (string, error) {
 	rel, file := u.latest, u.file
 	u.mu.Unlock()
 	if rel == nil {
-		return "", errors.New("nenhuma versão nova para instalar")
+		return "", errors.New(i18n.T("nenhuma versão nova para instalar"))
 	}
 	want, err := u.checksum(ctx, rel, file.Name)
 	if err != nil {
@@ -338,7 +364,7 @@ func (u *Updater) checksum(ctx context.Context, rel *release, name string) (stri
 		}
 	}
 	if sums == nil {
-		return "", errors.New("a versão nova não publicou checksums.txt; ela não será instalada")
+		return "", errors.New(i18n.T("a versão nova não publicou checksums.txt; ela não será instalada"))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sums.URL, nil)
 	if err != nil {
@@ -350,7 +376,7 @@ func (u *Updater) checksum(ctx context.Context, rel *release, name string) (stri
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("checksums.txt respondeu %s", resp.Status)
+		return "", errors.New(i18n.Tf("checksums.txt respondeu %s", resp.Status))
 	}
 	sc := bufio.NewScanner(io.LimitReader(resp.Body, 1<<20))
 	for sc.Scan() {
@@ -359,7 +385,7 @@ func (u *Updater) checksum(ctx context.Context, rel *release, name string) (stri
 			return strings.ToLower(fields[0]), nil
 		}
 	}
-	return "", fmt.Errorf("checksums.txt não tem %s", name)
+	return "", errors.New(i18n.Tf("checksums.txt não tem %s", name))
 }
 
 func (u *Updater) fetch(ctx context.Context, file asset, path, want string) error {
@@ -369,11 +395,11 @@ func (u *Updater) fetch(ctx context.Context, file asset, path, want string) erro
 	}
 	resp, err := u.client().Do(req)
 	if err != nil {
-		return fmt.Errorf("o download parou: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("o download parou"), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("o download respondeu %s", resp.Status)
+		return errors.New(i18n.Tf("o download respondeu %s", resp.Status))
 	}
 	total := file.Size
 	if total <= 0 {
@@ -404,11 +430,11 @@ func (u *Updater) fetch(ctx context.Context, file asset, path, want string) erro
 			break
 		}
 		if rerr != nil {
-			return fmt.Errorf("o download parou: %w", rerr)
+			return fmt.Errorf("%s: %w", i18n.T("o download parou"), rerr)
 		}
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != want {
-		return fmt.Errorf("o arquivo baixado não confere com checksums.txt (sha256 %s, esperado %s)", got, want)
+		return errors.New(i18n.Tf("o arquivo baixado não confere com checksums.txt (sha256 %s, esperado %s)", got, want))
 	}
 	return out.Close()
 }
@@ -421,7 +447,7 @@ func (u *Updater) Install(ctx context.Context) error {
 	path := u.staged
 	u.mu.Unlock()
 	if path == "" {
-		return errors.New("baixe a versão nova antes de instalar")
+		return errors.New(i18n.T("baixe a versão nova antes de instalar"))
 	}
 	var err error
 	switch u.Target.Kind {
@@ -431,8 +457,10 @@ func (u *Updater) Install(ctx context.Context) error {
 		err = installSetup(path)
 	case "appimage":
 		err = installAppImage(path, u.Target.Path)
+	case "cli":
+		err = installCLI(path, u.Target.Path)
 	default:
-		err = errors.New("este jeito de instalar não se atualiza sozinho")
+		err = errors.New(i18n.T("este jeito de instalar não se atualiza sozinho"))
 	}
 	if err != nil {
 		u.fail(err)
@@ -442,32 +470,42 @@ func (u *Updater) Install(ctx context.Context) error {
 	return nil
 }
 
-// parseVersion reads 1.2.3 (with or without the v) as numbers.
-func parseVersion(v string) ([3]int, bool) {
-	var out [3]int
+// preRelease is the suffix of a test version this updater knows:
+// 1.8.0-beta.1, 1.8.0-rc2. A build from an untagged commit (1.7.6-3-gfa726f6)
+// is not one.
+var preRelease = regexp.MustCompile(`^-(alpha|beta|rc)\.?[0-9]+$`)
+
+// parseVersion reads 1.2.3 (with or without the v) as numbers; pre is set
+// for a test version such as 1.3.0-beta.1.
+func parseVersion(v string) (out [3]int, pre bool, ok bool) {
 	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
 	if i := strings.IndexAny(v, "-+"); i >= 0 {
-		return out, false // a pre-release or a development build
+		if !preRelease.MatchString(v[i:]) {
+			return out, false, false // a development build
+		}
+		v, pre = v[:i], true
 	}
 	parts := strings.Split(v, ".")
 	if len(parts) != 3 {
-		return out, false
+		return out, false, false
 	}
 	for i, p := range parts {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 0 {
-			return out, false
+			return out, false, false
 		}
 		out[i] = n
 	}
-	return out, true
+	return out, pre, true
 }
 
-// newer reports whether tag is a later version than current.
+// newer reports whether tag is a later version than current. A test version
+// is never offered; one that is installed comes before its final version, so
+// a beta updates to the release it led to.
 func newer(tag, current string) bool {
-	a, ok1 := parseVersion(tag)
-	b, ok2 := parseVersion(current)
-	if !ok1 || !ok2 {
+	a, tagPre, ok1 := parseVersion(tag)
+	b, curPre, ok2 := parseVersion(current)
+	if !ok1 || !ok2 || tagPre {
 		return false
 	}
 	for i := range a {
@@ -475,5 +513,5 @@ func newer(tag, current string) bool {
 			return a[i] > b[i]
 		}
 	}
-	return false
+	return curPre
 }

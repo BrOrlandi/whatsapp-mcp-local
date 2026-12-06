@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -92,7 +91,7 @@ func (s *Supervisor) StartPairing(phone string) error {
 	go func() {
 		defer s.pairWG.Done()
 		defer cancel()
-		err := s.Exclusive(ctx, "pairing", func(ctx context.Context) error { return s.runAuth(ctx, gen, phone) })
+		err := s.Exclusive(ctx, "pairing", func(ctx context.Context) error { return s.pairDevice(ctx, gen, phone) })
 		s.updatePairing(gen, func(p *Pairing) {
 			switch {
 			case p.State == "cancelled":
@@ -122,12 +121,15 @@ func (s *Supervisor) CancelPairing() {
 }
 
 func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	args := []string{"auth", "--events", "--idle-exit", "45s"}
 	if phone = strings.TrimSpace(phone); phone != "" {
 		args = append(args, "--phone", phone)
 	}
 	cmd := exec.Command(s.cli.Bin, args...)
-	cmd.Env = append(os.Environ(), "WACLI_STORE_DIR="+s.cli.StoreDir, "NO_COLOR=1")
+	cmd.Env = s.cli.env()
 	platform.Prepare(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Stdout = io.Discard
@@ -165,15 +167,37 @@ func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
 	// history is in: for a large account that is well over half an hour.
 	var connected atomic.Bool
 	var handover *time.Timer
+	var anotherNumber string // set before cmd.Wait returns, read after
 	onConnected := func() {
-		if !connected.Swap(true) {
-			handover = time.AfterFunc(HandoverAfter, interrupt)
+		if connected.Swap(true) {
+			return
 		}
+		// Another number than the stored history's: stop at once, before
+		// its history is written among the other one's, which go next.
+		if phone := s.otherNumberNow(ctx); phone != "" {
+			anotherNumber = phone
+			interrupt()
+			return
+		}
+		handover = time.AfterFunc(HandoverAfter, interrupt)
 	}
-	lastLine := s.readPairingEvents(gen, stderr, onConnected)
+	lastLine, rejected := s.readPairingEvents(gen, stderr, onConnected)
 	err = cmd.Wait()
 	if handover != nil {
 		handover.Stop()
+	}
+	// The handover interrupts auth while the history is still being written,
+	// and wacli can exit in the middle of a write. The store is still ours:
+	// roll that write back before reading the store again.
+	if s.journalLeft() {
+		_ = s.settleSession(ctx)
+	}
+	// The store is still ours: the previous number's conversations go now. If
+	// this fails, sync tries again before it starts.
+	if anotherNumber != "" {
+		if err := s.clearIfAnotherNumber(ctx, anotherNumber); err != nil {
+			s.logger.Warn("could not delete the previous number's conversations", "error", err)
+		}
 	}
 	if connected.Load() {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
@@ -190,6 +214,9 @@ func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
 			return errors.New("pairing took longer than 30 minutes and was stopped")
 		}
 		return errors.New("pairing was cancelled")
+	}
+	if rejected && !connected.Load() {
+		return errDeviceRevoked
 	}
 	if err != nil {
 		if lastLine != "" {
@@ -211,9 +238,10 @@ func (s *Supervisor) runAuth(ctx context.Context, gen int, phone string) error {
 }
 
 // readPairingEvents follows wacli auth's events and returns the last line it
-// could not parse, which is where wacli writes a fatal error.
-func (s *Supervisor) readPairingEvents(gen int, r io.Reader, onConnected func()) string {
-	var last string
+// could not parse, and whether WhatsApp rejected the existing device before
+// issuing a pairing code.
+func (s *Supervisor) readPairingEvents(gen int, r io.Reader, onConnected func()) (last string, rejected bool) {
+	var offeredCode bool
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
@@ -231,6 +259,7 @@ func (s *Supervisor) readPairingEvents(gen int, r io.Reader, onConnected func())
 		s.record(Event{At: time.Now(), Event: "auth:" + ev.Event, Data: redactQR(ev)})
 		switch ev.Event {
 		case "qr_code":
+			offeredCode = true
 			code, _ := ev.Data["code"].(string)
 			s.updatePairing(gen, func(p *Pairing) {
 				if p.State != "cancelled" {
@@ -239,6 +268,7 @@ func (s *Supervisor) readPairingEvents(gen int, r io.Reader, onConnected func())
 				}
 			})
 		case "pair_code":
+			offeredCode = true
 			code, _ := ev.Data["code"].(string)
 			s.updatePairing(gen, func(p *Pairing) {
 				if p.State != "cancelled" {
@@ -260,13 +290,15 @@ func (s *Supervisor) readPairingEvents(gen int, r io.Reader, onConnected func())
 			if n, ok := ev.Data["conversations"].(float64); ok {
 				s.updatePairing(gen, func(p *Pairing) { p.Conversations += int(n) })
 			}
+		case "logged_out":
+			rejected = ev.Data["on_connect"] == true
 		case "error":
 			if msg, ok := ev.Data["message"].(string); ok {
 				last = msg
 			}
 		}
 	}
-	return last
+	return last, rejected && !offeredCode
 }
 
 // redactQR keeps pairing secrets out of the status report.
@@ -299,4 +331,19 @@ func (s *Supervisor) Account(ctx context.Context) (Account, error) {
 	var a Account
 	err := s.cli.Decode(ctx, &a, "--read-only", "auth", "status")
 	return a, err
+}
+
+// otherNumberNow reads the number a pairing has just linked, from the device
+// it saved, and returns it when the stored history is another number's. Not
+// knowing is not another number: sync checks again before it starts.
+func (s *Supervisor) otherNumberNow(ctx context.Context) string {
+	g := s.historyGuard()
+	if g == nil {
+		return ""
+	}
+	d, err := pairingDevice(ctx, s.cli.StoreDir)
+	if phone := phoneOf(d.jid); err == nil && phone != "" && g.Changed(ctx, phone) {
+		return phone
+	}
+	return ""
 }

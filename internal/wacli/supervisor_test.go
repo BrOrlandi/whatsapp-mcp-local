@@ -325,3 +325,48 @@ func TestSupervisorReclaimsAnOrphanedSync(t *testing.T) {
 		t.Fatalf("taking over should not look like a crash loop: %+v", st)
 	}
 }
+
+// Quitting the app while a pairing runs (the QR code on screen, or the
+// history arriving after the link) used to take 30 seconds: the cancelled
+// pairing waited in Exclusive for sync to be launched again by a loop that
+// had already stopped.
+func TestStopDuringPairingIsPrompt(t *testing.T) {
+	for _, at := range []string{"qr", "syncing"} {
+		t.Run(at, func(t *testing.T) {
+			store, cli := fakeStore(t)
+			if at == "syncing" {
+				if err := os.WriteFile(filepath.Join(store, "HANG"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := NewSupervisor(cli, nil)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { s.Run(ctx); close(done) }()
+			waitState(t, s, "not_paired")
+			if err := s.StartPairing(""); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for s.Pairing().State != at && time.Now().Before(deadline) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			if p := s.Pairing(); p.State != at {
+				cancel()
+				<-done
+				t.Fatalf("pairing never reached %q: %+v", at, p)
+			}
+			started := time.Now()
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				<-done
+				t.Fatalf("stopping during a pairing took %v", time.Since(started).Round(time.Second))
+			}
+			if p := s.Pairing(); p.State != "cancelled" {
+				t.Errorf("pairing after the stop: %+v", p)
+			}
+		})
+	}
+}

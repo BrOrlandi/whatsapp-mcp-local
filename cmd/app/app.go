@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/appconfig"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/daemon"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/i18n"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/mcp"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/panel"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/platform"
@@ -38,8 +40,11 @@ type App struct {
 	dataDir  string
 	storeDir string
 	wacliBin string
-	bridge   string
-	hidden   bool
+
+	wacliVersionOnce sync.Once
+	wacliVer         string
+	bridge           string
+	hidden           bool
 
 	cfgMu      sync.Mutex
 	cfg        appconfig.Config
@@ -53,6 +58,7 @@ type App struct {
 	showMu   sync.Mutex
 	dockedAt time.Time
 	tray     *tray
+	appMenu  appMenu
 	notifier *notifications.NotificationService
 	handler  swapHandler
 	updates  *updates
@@ -81,6 +87,7 @@ func newApp(hidden bool) (*App, error) {
 	}
 	mcp.Version = version
 	a := &App{logger: logger, logFile: logFile, logPath: logFile.Name(), logDir: logDir, dataDir: dataDir, hidden: hidden}
+	a.handler.logger = logger
 	a.storeDir = os.Getenv("WACLI_STORE_DIR")
 	if a.storeDir == "" {
 		a.storeDir = filepath.Join(dataDir, "wacli")
@@ -99,6 +106,7 @@ func newApp(hidden bool) (*App, error) {
 	if port, ok, err := appconfig.PortFromEnv(); ok && err == nil {
 		a.cfg.Port, a.portLocked = port, true
 	}
+	i18n.Set(a.cfg.Language)
 	a.canHide = trayAvailable()
 	a.updates = newUpdates(a)
 	logger.Info("starting", "version", version, "data", dataDir, "wacli", a.wacliBin, "bridge", a.bridge, "hidden", hidden)
@@ -118,11 +126,18 @@ func (a *App) updateConfig(f func(*appconfig.Config)) error {
 	defer a.cfgMu.Unlock()
 	f(&a.cfg)
 	saved := a.cfg
+	disk, diskErr := appconfig.Load(a.dataDir)
 	if a.portLocked {
 		saved.Port = appconfig.DefaultPort
-		if disk, err := appconfig.Load(a.dataDir); err == nil {
+		if diskErr == nil {
 			saved.Port = disk.Port
 		}
+	}
+	// The transcription server is the panel's and the command line's to
+	// change (localasr.SetRemote), straight in config.json: what is there now
+	// is kept, not what was there when the app started.
+	if diskErr == nil {
+		saved.Transcription = disk.Transcription
 	}
 	return appconfig.Save(a.dataDir, saved)
 }
@@ -131,7 +146,7 @@ func (a *App) run() error {
 	a.notifier = notifications.New()
 	a.wails = application.New(application.Options{
 		Name:        platform.AppName,
-		Description: "Seu WhatsApp nas suas ferramentas de IA, neste computador.",
+		Description: i18n.T("Seu WhatsApp nas suas ferramentas de IA, neste computador."),
 		Icon:        appIcon,
 		Logger:      a.logger,
 		Services:    []application.Service{application.NewService(a.notifier)},
@@ -243,8 +258,8 @@ func (a *App) followStatus(ctx context.Context, d *daemon.Daemon) {
 				a.tray.render(st)
 			}
 			if st.Sync == "logged_out" && last != "" && last != "logged_out" {
-				a.notify("whatsapp-logged-out", "WhatsApp desconectado",
-					"O celular desconectou este computador. Abra o WhatsApp MCP para conectar de novo.")
+				a.notify("whatsapp-logged-out", i18n.T("WhatsApp desconectado"),
+					i18n.T("O celular desconectou este computador. Abra o WhatsApp MCP para conectar de novo."))
 			}
 			last = st.Sync
 		}
@@ -296,8 +311,8 @@ func (a *App) closeWindow() {
 		a.hideWindow()
 		if !a.config().HasSeen("close") {
 			_ = a.updateConfig(func(c *appconfig.Config) { c.Seen = append(c.Seen, "close") })
-			a.notify("close", "O WhatsApp MCP continua rodando",
-				fmt.Sprintf("Ele fica na %s, e as ferramentas de IA continuam usando o WhatsApp. Para desligar de vez, use Encerrar no ícone dele.", trayPlace()))
+			a.notify("close", i18n.T("O WhatsApp MCP continua rodando"),
+				stillRunning())
 		}
 	default:
 		a.quit()
@@ -316,14 +331,14 @@ func (a *App) shouldQuit() bool {
 }
 
 // quitWarning is what quitting costs, said before the person confirms.
-const quitWarning = "O MCP é desligado: as ferramentas de IA perdem o acesso ao WhatsApp, e este computador para de receber mensagens enquanto o app estiver fechado."
+var quitWarning = i18n.N("O MCP é desligado: as ferramentas de IA perdem o acesso ao WhatsApp, e este computador para de receber mensagens enquanto o app estiver fechado.")
 
 // confirmQuit asks before quitting, from the tray and the app menu.
 func (a *App) confirmQuit() {
 	application.InvokeSync(activate)
-	d := a.wails.Dialog.Question().SetTitle("Encerrar o " + platform.AppName + "?").SetMessage(quitWarning)
+	d := a.wails.Dialog.Question().SetTitle(i18n.Tf("Encerrar o %s?", platform.AppName)).SetMessage(i18n.T(quitWarning))
 	// Windows only has its own Sim and Não, which Wails names in English.
-	no, yes := "Cancelar", "Encerrar"
+	no, yes := i18n.T("Cancelar"), i18n.T("Encerrar")
 	if runtime.GOOS == "windows" {
 		no, yes = "No", "Yes"
 	}
@@ -479,25 +494,29 @@ func (a *App) notify(id, title, body string) {
 	}()
 }
 
-func trayPlace() string {
+// stillRunning says where the app went when its window closed, in the words
+// of each system.
+func stillRunning() string {
 	switch runtime.GOOS {
 	case "darwin":
-		return "barra de menus"
+		return i18n.T("Ele fica na barra de menus, e as ferramentas de IA continuam usando o WhatsApp. Para desligar de vez, use Encerrar no ícone dele.")
 	case "windows":
-		return "área de notificação"
+		return i18n.T("Ele fica na área de notificação, e as ferramentas de IA continuam usando o WhatsApp. Para desligar de vez, use Encerrar no ícone dele.")
 	}
-	return "bandeja do sistema"
+	return i18n.T("Ele fica na bandeja do sistema, e as ferramentas de IA continuam usando o WhatsApp. Para desligar de vez, use Encerrar no ícone dele.")
 }
 
 // swapHandler is what the window loads: the panel once the gateway is up,
 // or a page saying why it could not start.
 type swapHandler struct {
-	h atomic.Value
+	h      atomic.Value
+	logger *slog.Logger // where a recovered panic goes
 }
 
 func (s *swapHandler) set(h http.Handler) { s.h.Store(&h) }
 
 func (s *swapHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	defer s.recoverPanic(w, r)
 	if h, ok := s.h.Load().(*http.Handler); ok {
 		(*h).ServeHTTP(w, r)
 		return
@@ -505,17 +524,46 @@ func (s *swapHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "starting", http.StatusServiceUnavailable)
 }
 
+// recoverPanic keeps a panic in the panel from closing the app. Wails serves
+// each request of the window on a goroutine of its own, without a recover,
+// so a panic there ends the whole process; net/http, which serves the same
+// panel to a browser, recovers it. The panic and its stack go to the log, and
+// the window gets a page saying it did not open. It cannot help with a crash
+// inside the webview itself (a SIGSEGV in WebKitGTK), which no Go code sees.
+func (s *swapHandler) recoverPanic(w http.ResponseWriter, r *http.Request) {
+	v := recover()
+	if v == nil {
+		return
+	}
+	if v == http.ErrAbortHandler { //nolint:errorlint // net/http compares it the same way
+		return // a handler giving up on the response on purpose
+	}
+	if s.logger != nil {
+		s.logger.Error("a panel page panicked", "path", r.URL.Path, "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusInternalServerError)
+	fmt.Fprintf(w, `<!doctype html><html lang="%s"><meta charset="utf-8"><title>WhatsApp MCP</title>
+<body style="font:16px/1.6 -apple-system,system-ui,sans-serif;max-width:560px;margin:80px auto;padding:0 24px;color:#17322c">
+<h1 style="font-size:1.4rem">%s</h1><p>%s</p>
+<p><a href="/" style="color:#0b6e4f">%s</a></p></body></html>`, htmlEscape(i18n.Lang()), htmlEscape(i18n.T("Esta página não abriu")),
+		htmlEscape(i18n.T("Algo deu errado ao abrir esta página. O WhatsApp MCP continua funcionando: volte e tente de novo.")),
+		htmlEscape(i18n.T("Voltar ao painel")))
+}
+
 // startFailure is the window's page when the gateway cannot start.
 func startFailure(err error, logPath string) http.Handler {
 	msg := err.Error()
 	if errors.Is(err, daemon.ErrWacliMissing) {
-		msg = "O wacli, que conecta ao WhatsApp, não foi encontrado dentro do app. Reinstale o WhatsApp MCP."
+		msg = i18n.T("O wacli, que conecta ao WhatsApp, não foi encontrado dentro do app. Reinstale o WhatsApp MCP.")
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>WhatsApp MCP</title>
+		fmt.Fprintf(w, `<!doctype html><html lang="%s"><meta charset="utf-8"><title>WhatsApp MCP</title>
 <body style="font:16px/1.6 -apple-system,system-ui,sans-serif;max-width:560px;margin:80px auto;padding:0 24px;color:#17322c">
-<h1 style="font-size:1.4rem">O WhatsApp MCP não conseguiu iniciar</h1><p>%s</p>
-<p style="color:#5b6f6a">Detalhes no log: <code>%s</code></p></body></html>`, htmlEscape(msg), htmlEscape(logPath))
+<h1 style="font-size:1.4rem">%s</h1><p>%s</p>
+<p style="color:#5b6f6a">%s</p></body></html>`, htmlEscape(i18n.Lang()), htmlEscape(i18n.T("O WhatsApp MCP não conseguiu iniciar")), htmlEscape(msg),
+			i18n.Tf("Detalhes no log: <code>%s</code>", htmlEscape(logPath)))
 	})
 }
