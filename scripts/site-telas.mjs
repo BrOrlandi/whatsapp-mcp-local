@@ -144,17 +144,21 @@ async function go(url) {
   await sleep(900);
 }
 
-// height: CSS pixels to keep from the top (a window's worth by default);
-// "full" keeps the whole page.
-async function shot(name, height = HEIGHT) {
+// height: CSS pixels to keep (a window's worth by default); "full" keeps the
+// whole page. from: a selector to start at, a little above it, when what the
+// screen is about sits below the first window's worth; the top otherwise.
+async function shot(name, height = HEIGHT, from) {
   if (opt.only && !opt.only.split(",").includes(name)) return;
   await evaluate("window.scrollTo(0, 0); document.activeElement && document.activeElement.blur(); true");
   const full = await evaluate("Math.ceil(document.documentElement.scrollHeight)");
-  const h = height === "full" ? full : Math.min(full, height);
+  const top = from
+    ? await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(from)}); return e ? Math.max(0, Math.floor(e.getBoundingClientRect().top + scrollY) - 16) : 0; })()`)
+    : 0;
+  const h = height === "full" ? full : Math.min(full - top, height);
   const r = await cmd("Page.captureScreenshot", {
     format: "png",
     captureBeyondViewport: true,
-    clip: { x: 0, y: 0, width: WIDTH, height: Math.max(h, 200), scale: 1 },
+    clip: { x: 0, y: top, width: WIDTH, height: Math.max(h, 200), scale: 1 },
   });
   fs.writeFileSync(path.join(opt.out, `${name}.png`), Buffer.from(r.data, "base64"));
   console.log(`  ${name}`);
@@ -239,7 +243,8 @@ try {
   fs.writeFileSync(opt.scan, "");
   await until("location.pathname !== '/instalacao' || !document.querySelector('img.qrcode')", 30000);
   await sleep(9000);
-  await shot("instalacao-conectado");
+  // From the "WhatsApp conectado" box down, so the whole list of tools fits.
+  await shot("instalacao-conectado", HEIGHT, ".overview");
 
   // Connecting the AI tools.
   for (const [name, url] of [
@@ -278,14 +283,16 @@ try {
   await evaluate(`(() => { const i = document.querySelector("#password"); i.value = ${JSON.stringify(process.env.SITE_TELAS_PASSWORD || "")}; i.form.submit(); return true; })()`);
   if (!(await until("location.pathname !== '/entrar'", 15000))) throw new Error("could not sign in to the server's panel");
   await sleep(1500);
-  for (const [name, url, height] of [
+  // The connections are a list on the first page, Suas conexões: each login
+  // and each key, with what it may do and when it was last used.
+  for (const [name, url, height, from] of [
     ["servidor-conectar", "/"],
-    ["servidor-conexoes", "/conexoes"],
+    ["servidor-conexoes", "/", HEIGHT, "#suas-conexoes"],
   ]) {
     await go(S + url);
     await sleep(800);
     if (!(await evaluate(`location.pathname === ${JSON.stringify(url)}`))) throw new Error(`${url} did not open (signed out?)`);
-    await shot(name, height);
+    await shot(name, height, from);
   }
 } finally {
   if (targetId) await send("Target.closeTarget", { targetId }).catch(() => {});

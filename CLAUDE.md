@@ -35,7 +35,8 @@ just those redirects. The updater's API and downloads still go to GitHub directl
 The "Veja como funciona" video on the home page (autoplays muted, with a button for the sound)
 lives in `site/assets/video/`. Its source, a Remotion project, is kept out of the repository, in
 the ignored `video/` folder on Bruno's Mac (`video/README.md` explains it; `npm run render --
-curto --site` there puts a new cut on the page). It shows the app's screens and names its
+curto --site` there puts a new cut on the page, and `curto-es`/`curto-en` the Spanish and English
+ones: the three languages are one project, with the words on screen in `video/src/i18n.ts`). It shows the app's screens and names its
 features, so a change to the setup flow or the tools may call for a new cut. The voice, for any
 video of the project: Gemini TTS, model `gemini-3.1-flash-tts-preview`, voice `Achernar`, each
 line prefixed with "Say in a soft, calm and warm voice, as a Brazilian Portuguese video narrator,
