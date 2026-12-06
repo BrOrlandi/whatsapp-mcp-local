@@ -4,9 +4,11 @@
 # (site/vercel.json).
 #
 #   scripts/site-compare.sh <reference> <candidate>
-#   scripts/site-compare.sh https://whatsapp-mcp.brorlandi.xyz https://whatsappmcp.com.br
+#   scripts/site-compare.sh https://whatsapp-mcp-site.vercel.app https://whatsappmcp.com.br
 #
-# The reference is the Vercel address. With the new domain as the candidate it also checks that
+# The reference is the Vercel address (the project's .vercel.app one: the old
+# whatsapp-mcp.brorlandi.xyz is now just a redirect to the new domain). HSTS is left out, since
+# Vercel sends a different one on .vercel.app than on a custom domain. With the new domain as the candidate it also checks that
 # www sends to the apex, keeping the path.
 set -uo pipefail
 
@@ -39,21 +41,20 @@ fails=0
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# status|location|cache-control|content-type|hsts|body sha256 (on 2xx)
+# status|location|cache-control|content-type|body sha256 (on 2xx)
 probe() {
   local url=$1 extra=${2:-} h="$tmp/h" b="$tmp/b"
   # shellcheck disable=SC2086
   curl -s -o "$b" -D "$h" $extra "$url" || true
-  local status loc cc ct hsts sum=""
+  local status loc cc ct sum=""
   status=$(awk 'toupper($1) ~ /^HTTP/ {s=$2} END {print s}' "$h")
   hdr() { grep -i "^$1:" "$h" | tail -1 | cut -d' ' -f2- | tr -d '\r'; }
   loc=$(hdr location)
   cc=$(hdr cache-control)
   ct=$(hdr content-type)
-  hsts=$(hdr strict-transport-security)
   case $status in 2*) sum=$(shasum -a 256 "$b" | cut -c1-16) ;; esac
   [[ -n $extra ]] && sum="$sum $(hdr content-range)"
-  echo "$status|$loc|$cc|$ct|$hsts|$sum"
+  echo "$status|$loc|$cc|$ct|$sum"
 }
 
 compare() {

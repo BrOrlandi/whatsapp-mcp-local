@@ -18,9 +18,12 @@ path, and `worker.js` reproduces `site/vercel.json` (clean URLs, no trailing sla
 headers, `/changelog`). A push to `main` that changes `site/` or `cloudflare/` publishes it through
 `.github/workflows/site.yml` (also runnable by hand with `gh workflow run site.yml`; secrets
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`). The old address,
-`whatsapp-mcp.brorlandi.xyz`, still lives on the Vercel project `whatsapp-mcp-site` (Root
-Directory `site`, built by Vercel on its own from `main`), which `scripts/site-compare.sh` checks
-the Worker against. The site covers both versions: the downloads point at this repository's latest release by the fixed asset names, and
+`whatsapp-mcp.brorlandi.xyz`, is a 308 domain redirect on the Vercel project `whatsapp-mcp-site`
+to `https://whatsappmcp.com.br`, keeping the path and query (the apex is attached to that project
+only as the redirect's target, which Vercel requires; it shows as misconfigured there, and its
+traffic never reaches Vercel). The project (Root Directory `site`, built by Vercel on its own
+from `main`) still serves the site at `whatsapp-mcp-site.vercel.app`, which
+`scripts/site-compare.sh` checks the Worker against. The site covers both versions: the downloads point at this repository's latest release by the fixed asset names, and
 `/servidor` is a separate page for the server project, whose links all point at
 `BrOrlandi/whatsapp-mcp-server`.
 
