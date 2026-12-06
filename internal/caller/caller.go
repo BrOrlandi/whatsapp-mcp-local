@@ -6,7 +6,7 @@
 // sends a local key of its own carries that key's ConnectionID and, when it
 // may only read, its Categories, which the tool checks honour as for any
 // other caller (docs/plano-permissoes-local.md). The other kinds
-// are the server mode's (docs/plano-servidor.md, section 2a): the panel's
+// are the server mode's (docs/servidor.md): the panel's
 // session, an OAuth login and an API key, each reaching only its part.
 //
 // The checks sit in four places: the panel's page, form and api wrappers,

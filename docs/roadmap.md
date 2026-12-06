@@ -5,9 +5,8 @@ para ele; os demais são só a ideia, registrada para não se perder.
 
 ## Com plano
 
-- **Modo servidor simples (1.9.0) e o caminho até a 2.0**: painel na web com
-  senha, MCP por endereço com login ou chave, Docker com um comando; substitui
-  a versão servidor antiga. [Plano](plano-servidor.md).
+- **Modo servidor**: feito na 1.9 e na 1.10 ([servidor.md](servidor.md)); o
+  que sobrou, e o que vai para a 2.0, está no [plano](plano-servidor.md).
 - **Segurança das ferramentas**: a pessoa escolhe quais conversas a IA vê e
   que tipo de ação ela pode fazer. [Plano](plano-seguranca.md).
 - **Biblioteca de figurinhas**: o app guarda as figurinhas, mostra todas numa

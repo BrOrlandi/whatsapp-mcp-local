@@ -102,7 +102,7 @@ O código já filtra por categoria na lista e na chamada de ferramentas
 (`internal/mcp/server.go`, `caller.Caller.Categories`); o que falta no local é
 dar um chamador com categorias a cada ferramenta. As regras do Pro por
 conversa e por tipo de ferramenta (`caller.Rules`, `plano-servidor.md`,
-"Permissões por conexão") ficam fora da 1.10, mas se prendem ao mesmo acesso
+"Para a 2.0") ficam fora da 1.10, mas se prendem ao mesmo acesso
 quando vierem, no local e no servidor. Isso substitui a frase do plano do
 servidor que dizia que, sem login, o controle local valeria para todos os
 programas do computador de uma vez.
