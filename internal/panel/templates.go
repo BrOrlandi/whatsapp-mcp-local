@@ -275,7 +275,7 @@ configures it, with Completo marked: the choice goes with its key. */}}
 <p class="muted">{{t "Depois, peça ao agente do Grok Build o que quiser do seu WhatsApp."}}</p></li>
 {{else if eq .Tool.Key "cursor"}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Grok Build"}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-grok-cursor"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-grok-cursor">{{t "O Grok Build é o antigo Cursor. A configuração vai para o mesmo arquivo de antes (~/.cursor/mcp.json), que o Grok Build lê, no app e no terminal."}}</span></span></h2>
-{{if not .Setup.Cursor.Found}}<p class="note">{{t "O Grok Build não parece estar instalado neste computador."}} <a href="https://cursor.com/download" target="_blank" rel="noopener">{{t "Baixar o Grok Build"}}</a></p>{{end}}
+{{if not .Setup.Cursor.Found}}<p class="note">{{t "O Grok Build não parece estar instalado neste computador."}} <a href="https://grok.com/product/download#build" target="_blank" rel="noopener">{{t "Baixar o Grok Build"}}</a></p>{{end}}
 {{template "accesspick" .}}
 <div class="actions"><button class="btn" type="button" data-add-client="cursor">{{if .Setup.Cursor.Configured}}{{t "Configurar de novo"}}{{else}}{{t "Adicionar ao Grok Build"}}{{end}}</button></div>
 <p class="busy" data-client-note="cursor" role="status" hidden></p>
