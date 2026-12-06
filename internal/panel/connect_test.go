@@ -153,3 +153,47 @@ func TestTheKeyIsMadeInTheFlowWhereTheToolDoesNotSignIn(t *testing.T) {
 		}
 	}
 }
+
+// Restarting the tool is not a step of its own: the last step waits for the
+// connection and says, above the spinner, what makes the tool load the
+// WhatsApp. Claude Desktop ends instead with the message to send.
+func TestTheLastStepRestartsAndWaits(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("PATH", "")
+	local := (&Panel{Endpoint: func() string { return "http://127.0.0.1:47821/mcp" }}).setup(context.Background())
+	remote := (&Panel{PublicURL: "https://wa.example.com", Endpoint: func() string { return "http://127.0.0.1:47821/mcp" }}).setup(
+		caller.With(context.Background(), caller.Caller{Kind: caller.Panel, Origin: "https://wa.example.com"}))
+	restart := map[string]string{
+		"claude-code": "Abra uma sessão nova do Claude Code",
+		"codex":       "Abra uma conversa nova no Codex",
+		"cursor":      "Feche o Grok Build e abra de novo",
+		"antigravity": "Feche o Antigravity e abra de novo",
+		"outra":       "Quando ela terminar a configuração, feche e abra de novo, ou comece uma conversa nova.",
+	}
+	for _, c := range []struct {
+		set   setup
+		l     layout
+		steps int
+	}{
+		{local, layout{Active: "conectar"}, 2},
+		{remote, layout{Active: "conectar", Remote: true, ServerMode: true, PublicMCP: "https://wa.example.com/mcp"}, 3},
+	} {
+		for _, g := range guides {
+			if g.Key == "claude-desktop" {
+				continue
+			}
+			page := renderTool(t, g, c.set, c.l)
+			list := page[strings.Index(page, `<ol class="flowsteps">`):strings.Index(page, "</ol>")]
+			if n := strings.Count(list, `<li class="flowstep">`); n != c.steps {
+				t.Errorf("%s (remote %v) has %d steps, want %d", g.Key, c.set.Remote, n, c.steps)
+			}
+			last := list[strings.LastIndex(list, `<li class="flowstep">`):]
+			want := `<h2 class="flowstep__title">Espere a conexão</h2>` + "\n" + `<p class="muted">` + restart[g.Key]
+			if !strings.HasPrefix(last, `<li class="flowstep">`+want) || !strings.Contains(last, "data-wait-tool=") ||
+				strings.Count(list, "data-wait-tool=") != 1 {
+				t.Errorf("%s (remote %v): the last step is not the restart and the wait:\n%s", g.Key, c.set.Remote, last)
+			}
+		}
+	}
+}

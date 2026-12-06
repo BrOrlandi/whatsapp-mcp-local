@@ -228,8 +228,9 @@ configures it, with Completo marked: the choice goes with its key. */}}
 <p class="muted">{{t "No terminal do seu computador, rode este comando."}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Comando"}}</span></div>
 <pre data-copy><code>{{.Setup.Command}}</code></pre></div></li>
-<li class="flowstep"><h2 class="flowstep__title">{{t "Abra uma sessão nova do Claude Code"}}</h2>
-<p class="muted">{{t "Uma sessão que já estava aberta não vê o WhatsApp."}}</p></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
+<p class="muted">{{t "Abra uma sessão nova do Claude Code: uma sessão que já estava aberta não vê o WhatsApp."}}</p>
+{{template "waittool" .}}</li>
 {{else if eq .Tool.Key "claude-code"}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Claude Code"}}</h2>
 {{template "accesspick" .}}
@@ -240,16 +241,18 @@ configures it, with Completo marked: the choice goes with its key. */}}
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Comando"}}</span></div>
 <pre data-copy><code>{{.Setup.Command}}</code></pre></div>
 </details></li>
-<li class="flowstep"><h2 class="flowstep__title">{{t "Abra uma sessão nova do Claude Code"}}</h2>
-<p class="muted">{{t "Uma sessão que já estava aberta não vê o WhatsApp."}}</p></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
+<p class="muted">{{t "Abra uma sessão nova do Claude Code: uma sessão que já estava aberta não vê o WhatsApp."}}</p>
+{{template "waittool" .}}</li>
 {{else if and (eq .Tool.Key "codex") .Setup.Remote}}
 {{template "keystep" .}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Codex"}}</h2>
 <p class="muted">{{t "Acrescente este trecho ao arquivo de configuração do Codex, que vale para o app do ChatGPT, o app do Codex, o terminal e o editor de código."}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.CodexPath}}</span></div>
 <pre data-copy><code>{{.Setup.CodexTOML}}</code></pre></div></li>
-<li class="flowstep"><h2 class="flowstep__title">{{t "Abra uma conversa nova no Codex"}}</h2>
-<p class="muted">{{t "Pode ser no app do ChatGPT, no app do Codex, no terminal ou no editor. Se o app estiver aberto, feche e abra de novo."}}</p></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
+<p class="muted">{{t "Abra uma conversa nova no Codex: pode ser no app do ChatGPT, no app do Codex, no terminal ou no editor. Se o app estiver aberto, feche e abra de novo."}}</p>
+{{template "waittool" .}}</li>
 {{else if eq .Tool.Key "codex"}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Codex"}}</h2>
 {{template "accesspick" .}}
@@ -263,24 +266,27 @@ configures it, with Completo marked: the choice goes with its key. */}}
 <p class="muted">{{t "Ou rode este comando:"}}</p>
 <div class="snippet"><pre data-copy><code>{{.Setup.CodexCommand}}</code></pre></div>
 </details></li>
-<li class="flowstep"><h2 class="flowstep__title">{{t "Abra uma conversa nova no Codex"}}</h2>
-<p class="muted">{{t "Pode ser no app do ChatGPT, no app do Codex, no terminal ou no editor. Se o app estiver aberto, feche e abra de novo."}}</p></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
+<p class="muted">{{t "Abra uma conversa nova no Codex: pode ser no app do ChatGPT, no app do Codex, no terminal ou no editor. Se o app estiver aberto, feche e abra de novo."}}</p>
+{{template "waittool" .}}</li>
 {{else if and (eq .Tool.Key "cursor") .Setup.Remote}}
 {{template "keystep" .}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Grok Build"}}</h2>
 <p class="muted">{{tf "Abra o arquivo abaixo, que o Grok Build também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.CursorPath}}</span></div>
 <pre data-copy><code>{{.Setup.CursorJSON}}</code></pre></div></li>
-<li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Grok Build e abra de novo"}}</h2>
-<p class="muted">{{t "Depois, peça ao agente do Grok Build o que quiser do seu WhatsApp."}}</p></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
+<p class="muted">{{t "Feche o Grok Build e abra de novo: só assim ele carrega o WhatsApp."}}</p>
+{{template "waittool" .}}</li>
 {{else if and (eq .Tool.Key "antigravity") .Setup.Remote}}
 {{template "keystep" .}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Antigravity"}}</h2>
 <p class="muted">{{tf "Abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.AntigravityPath}}</span></div>
 <pre data-copy><code>{{.Setup.AntigravityJSON}}</code></pre></div></li>
-<li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Antigravity e abra de novo"}}</h2>
-<p class="muted">{{t "Depois, peça ao agente do Antigravity o que quiser do seu WhatsApp."}}</p></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
+<p class="muted">{{t "Feche o Antigravity e abra de novo: só assim ele carrega o WhatsApp."}}</p>
+{{template "waittool" .}}</li>
 {{else if eq .Tool.Key "antigravity"}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Antigravity"}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-antigravity"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-antigravity">{{t "O app, o editor e o terminal (agy) do Antigravity leem a mesma configuração, então um clique vale para os três."}}</span></span></h2>
 {{if not .Setup.Antigravity.Found}}<p class="note">{{t "O Antigravity não parece estar instalado neste computador."}} <a href="https://antigravity.google/download" target="_blank" rel="noopener">{{t "Baixar o Antigravity"}}</a></p>{{end}}
@@ -292,8 +298,9 @@ configures it, with Completo marked: the choice goes with its key. */}}
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.AntigravityPath}}</span></div>
 <pre data-copy><code>{{.Setup.AntigravityJSON}}</code></pre></div>
 </details></li>
-<li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Antigravity e abra de novo"}}</h2>
-<p class="muted">{{t "Depois, peça ao agente do Antigravity o que quiser do seu WhatsApp."}}</p></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
+<p class="muted">{{t "Feche o Antigravity e abra de novo: só assim ele carrega o WhatsApp."}}</p>
+{{template "waittool" .}}</li>
 {{else if eq .Tool.Key "cursor"}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Grok Build"}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-grok-cursor"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-grok-cursor">{{t "O Grok Build é o antigo Cursor. A configuração vai para o mesmo arquivo de antes (~/.cursor/mcp.json), que o Grok Build lê, no app e no terminal."}}</span></span></h2>
 {{if not .Setup.Cursor.Found}}<p class="note">{{t "O Grok Build não parece estar instalado neste computador."}} <a href="https://grok.com/product/download#build" target="_blank" rel="noopener">{{t "Baixar o Grok Build"}}</a></p>{{end}}
@@ -305,18 +312,19 @@ configures it, with Completo marked: the choice goes with its key. */}}
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.CursorPath}}</span></div>
 <pre data-copy><code>{{.Setup.CursorJSON}}</code></pre></div>
 </details></li>
-<li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Grok Build e abra de novo"}}</h2>
-<p class="muted">{{t "Depois, peça ao agente do Grok Build o que quiser do seu WhatsApp."}}</p></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
+<p class="muted">{{t "Feche o Grok Build e abra de novo: só assim ele carrega o WhatsApp."}}</p>
+{{template "waittool" .}}</li>
 {{else}}
 {{if .Setup.Remote}}{{template "keystep" .}}{{end}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Peça para a sua ferramenta se configurar"}}</h2>
 <p class="muted">{{if .Setup.Remote}}{{t "Serve para o Windsurf e qualquer outra que aceite MCP. Copie o texto abaixo e mande no chat dela."}} {{template "keyhint" .}}{{else}}{{t "Serve para o Windsurf e qualquer outra que aceite MCP. Copie o texto abaixo e mande no chat dela."}}{{end}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Copie e mande para a sua ferramenta"}}</span></div>
 <pre class="plain" data-copy><code>{{.Setup.AgentPrompt}}</code></pre></div></li>
-<li class="flowstep"><h2 class="flowstep__title">{{t "Reinicie a ferramenta"}}</h2>
-<p class="muted">{{t "Quando ela terminar a configuração, feche e abra de novo, ou comece uma conversa nova."}}</p></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
+<p class="muted">{{t "Quando ela terminar a configuração, feche e abra de novo, ou comece uma conversa nova."}}</p>
+{{template "waittool" .}}</li>
 {{end}}
-{{if ne .Tool.Key "claude-desktop"}}<li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>{{template "waittool" .}}</li>{{end}}
 </ol>
 {{if and (eq .Tool.Key "claude-desktop") (not .Setup.Remote)}}
 <div class="note waithelp" data-wait-help hidden>
