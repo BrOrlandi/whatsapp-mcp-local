@@ -133,6 +133,9 @@ func testMessaging(t *testing.T, a *app, r *receiver) {
 	testMedia(t, a, r, to, chat, tag, label, send)
 
 	a.call("sync_history", obj{"chat_jid": chat, "count": 5})
+	// Unread only changes how this account shows the chat; marking it read
+	// again, without receipts, leaves it as it was and sends nothing.
+	a.call("mark_chat_unread", obj{"chat_jid": chat})
 	a.call("mark_chat_read", obj{"chat_jid": chat, "receipts": false})
 
 	// Deleting is two-step: without confirm nothing changes.
