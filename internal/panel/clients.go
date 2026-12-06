@@ -429,8 +429,13 @@ func (p *Panel) cursorInfo() clientInfo {
 
 func cursorInstalled() bool {
 	home, _ := os.UserHomeDir()
-	for _, p := range []string{filepath.Join(home, ".cursor"), filepath.Join(home, ".grok"), "/Applications/Cursor.app", "/Applications/Grok Build.app",
+	// Grok Build (the Cursor renamed) keeps its own home in $GROK_HOME, or
+	// ~/.grok; it reads the Cursor's mcp.json too, which the panel writes.
+	for _, p := range []string{os.Getenv("GROK_HOME"), filepath.Join(home, ".cursor"), filepath.Join(home, ".grok"), "/Applications/Cursor.app", "/Applications/Grok Build.app",
 		filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "cursor"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "grok-build")} {
+		if p == "" {
+			continue
+		}
 		if _, err := os.Stat(p); err == nil {
 			return true
 		}
