@@ -177,7 +177,7 @@ func (p *Panel) removeConnection(r *http.Request) (string, error) {
 		_ = p.State.ForgetClientUses(ctx, id)
 		_ = p.State.SetAccessLabel(ctx, id, "")
 		return home + "#suas-conexoes", nil
-	case id == "claude-desktop" || id == "claude-code" || id == "codex" || id == "cursor":
+	case id == "claude-desktop" || id == "claude-code" || id == "codex" || id == "cursor" || id == "antigravity":
 		if here {
 			err = p.unconfigure(r, id)
 		}
@@ -205,13 +205,15 @@ func (p *Panel) unconfigure(r *http.Request, tool string) error {
 		return p.removeCodex(r.Context())
 	case "cursor":
 		return p.removeCursor()
+	case "antigravity":
+		return p.removeAntigravity()
 	}
 	return nil
 }
 
 // toolPrefixes are how a known tool's name starts when it connects.
 func toolPrefixes(tool string) []string {
-	return map[string][]string{"claude-desktop": {"claude-ai"}, "claude-code": {"claude-code"}, "codex": {codexClient}, "cursor": {cursorClient, grokClient}}[tool]
+	return map[string][]string{"claude-desktop": {"claude-ai"}, "claude-code": {"claude-code"}, "codex": {codexClient}, "cursor": {cursorClient, grokClient}, "antigravity": {antigravityClient}}[tool]
 }
 
 // isTool reports whether a name a tool gave is that known tool's.

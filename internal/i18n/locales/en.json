@@ -1295,5 +1295,22 @@
  "Feche o Claude Desktop por completo e tente de novo.": "Quit Claude Desktop completely and try again.",
  "Esta ferramenta não tem chave própria. Com Pedir permissão ligado, ela só volta a usar o WhatsApp depois que você permitir, ou com uma chave.": "This tool has no key of its own. With Ask before new tools connect on, it only uses WhatsApp again after you allow it, or with a key.",
  "Ferramentas sem uma chave própria. Com Pedir permissão ligado, elas só usam o WhatsApp depois que você permitir, ou com uma chave, que você dá em Gerenciar.": "Tools without a key of their own. With Ask before new tools connect on, they only use WhatsApp after you allow them, or with a key, which you give in Manage.",
- "As ferramentas que usam o token deste computador continuam entrando.": "Tools that use this computer's token still get in."
+ "As ferramentas que usam o token deste computador continuam entrando.": "Tools that use this computer's token still get in.",
+ "Antigravity": "Antigravity",
+ "o Antigravity": "Antigravity",
+ "Conectar o Antigravity": "Connect Antigravity",
+ "Antigravity conectado": "Antigravity connected",
+ "O app de IA para programar do Google.": "Google's AI coding app.",
+ "o Antigravity não parece estar instalado": "Antigravity does not seem to be installed",
+ "Adicione o WhatsApp ao Antigravity": "Add WhatsApp to Antigravity",
+ "O app, o editor e o terminal (agy) do Antigravity leem a mesma configuração, então um clique vale para os três.": "Antigravity's app, editor and terminal (agy) read the same settings, so one click covers all three.",
+ "O Antigravity não parece estar instalado neste computador.": "Antigravity doesn't seem to be installed on this computer.",
+ "Baixar o Antigravity": "Download Antigravity",
+ "Adicionar ao Antigravity": "Add to Antigravity",
+ "Abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto.": "Open the file below, which Antigravity also opens from its MCP settings, and paste the text. If the file already has other servers, add only the <code>\"%s\"</code> part inside <code>mcpServers</code>, without deleting the rest.",
+ "No seu computador, abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto, trocando %s pela chave que você criou. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto.": "On your computer, open the file below, which Antigravity also opens from its MCP settings, and paste the text, replacing %s with the key you created. If the file already has other servers, add only the <code>\"%s\"</code> part inside <code>mcpServers</code>, without deleting the rest.",
+ "Feche o Antigravity e abra de novo": "Quit Antigravity and open it again",
+ "Depois, peça ao agente do Antigravity o que quiser do seu WhatsApp.": "Then ask Antigravity's agent for whatever you want from your WhatsApp.",
+ "Atualizar o Antigravity agora": "Update Antigravity now",
+ "Pronto. Agora feche o Antigravity e abra de novo.": "Done. Now quit Antigravity and open it again."
 }

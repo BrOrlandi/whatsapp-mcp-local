@@ -108,10 +108,14 @@ type setup struct {
 	CodexPath      string
 	CursorJSON     string
 	CursorPath     string
-	Desktop        clientInfo
-	Code           clientInfo
-	Codex          clientInfo
-	Cursor         clientInfo
+	// AntigravityJSON and AntigravityPath are Antigravity's entry and file.
+	AntigravityJSON string
+	AntigravityPath string
+	Desktop         clientInfo
+	Code            clientInfo
+	Codex           clientInfo
+	Cursor          clientInfo
+	Antigravity     clientInfo
 	// Remote is a page of the server mode seen on its public address: the
 	// tool is on the person's own computer, not on the server, so the steps
 	// use the public address and a key from Conexões (or the login, for
@@ -219,6 +223,7 @@ var clientNames = map[string]string{
 	"cursor":      "Grok Build",
 	"grok":        "Grok Build",
 	"windsurf":    "Windsurf",
+	"antigravity": "Antigravity",
 	"codex":       "Codex",
 }
 
@@ -281,6 +286,18 @@ func (p *Panel) cursorEntry() map[string]any { return p.cursorEntryWith("") }
 
 func (p *Panel) cursorEntryWith(key string) map[string]any {
 	entry := map[string]any{"url": p.endpoint()}
+	if b := p.bearer(key); b != "" {
+		entry["headers"] = map[string]string{"Authorization": "Bearer " + b}
+	}
+	return entry
+}
+
+// antigravityEntry is the server as Antigravity's mcp_config.json lists
+// it: by address, under serverUrl (antigravity.google/docs/mcp).
+func (p *Panel) antigravityEntry() map[string]any { return p.antigravityEntryWith("") }
+
+func (p *Panel) antigravityEntryWith(key string) map[string]any {
+	entry := map[string]any{"serverUrl": p.endpoint()}
 	if b := p.bearer(key); b != "" {
 		entry["headers"] = map[string]string{"Authorization": "Bearer " + b}
 	}
@@ -404,13 +421,24 @@ func parseCodexGet(out []byte) string {
 
 // cursorInfo reads Cursor's mcp.json for this server.
 func (p *Panel) cursorInfo() clientInfo {
+	return p.urlConfigInfo(CursorConfigPath(), cursorInstalled, i18n.T("o Grok Build não parece estar instalado"))
+}
+
+// antigravityInfo reads Antigravity's mcp_config.json for this server.
+func (p *Panel) antigravityInfo() clientInfo {
+	return p.urlConfigInfo(AntigravityConfigPath(), antigravityInstalled, i18n.T("o Antigravity não parece estar instalado"))
+}
+
+// urlConfigInfo reads a tool's JSON configuration that lists servers by
+// address; installed says whether the tool is here when the file is not.
+func (p *Panel) urlConfigInfo(path string, installed func() bool, missing string) clientInfo {
 	info := clientInfo{}
-	cfg, err := readJSONConfig(CursorConfigPath())
+	cfg, err := readJSONConfig(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		info.Found = cursorInstalled()
+		info.Found = installed()
 		if !info.Found {
-			info.Detail = i18n.T("o Grok Build não parece estar instalado")
+			info.Detail = missing
 		}
 	case err != nil:
 		info.Found = true
@@ -442,6 +470,28 @@ func cursorInstalled() bool {
 		if p == "" {
 			continue
 		}
+		if _, err := os.Stat(p); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// antigravityInstalled looks for Antigravity's own folders, which the app,
+// the editor and the command line (agy) make on their first run, and for
+// the app and the command where they are installed.
+func antigravityInstalled() bool {
+	home, _ := os.UserHomeDir()
+	if _, err := exec.LookPath("agy"); err == nil {
+		return true
+	}
+	gemini := filepath.Join(home, ".gemini")
+	paths := []string{filepath.Join(gemini, "antigravity"), filepath.Join(gemini, "antigravity-cli"), filepath.Join(gemini, "antigravity-ide"),
+		filepath.Join(home, ".local", "bin", "agy"), "/Applications/Antigravity.app"}
+	if dir := os.Getenv("LOCALAPPDATA"); dir != "" {
+		paths = append(paths, filepath.Join(dir, "Programs", "Antigravity"))
+	}
+	for _, p := range paths {
 		if _, err := os.Stat(p); err == nil {
 			return true
 		}
@@ -486,24 +536,28 @@ func (p *Panel) setup(ctx context.Context) setup {
 	}
 	snippet, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{ServerName: p.desktopEntry()}}, "", "  ")
 	cursor, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{ServerName: p.cursorEntry()}}, "", "  ")
+	antigravity, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{ServerName: p.antigravityEntry()}}, "", "  ")
 	return setup{
-		Endpoint:       p.endpointFor(ctx),
-		Command:        "claude " + shellJoin(p.codeArgs()),
-		JSON:           string(snippet),
-		DesktopPath:    DesktopConfigPath(),
-		AgentPrompt:    agentPrompt(p.endpoint(), string(snippet)),
-		DesktopPrompt:  desktopPrompt(p.endpoint(), desktopCommandLine(p.desktopEntry()), desktopConfigPaths(), desktopEntryJSON(p.desktopEntry())),
-		QuitHint:       quitHint(),
-		DesktopReopens: desktopControl,
-		CodexCommand:   "codex " + shellJoin(p.codexArgs()),
-		CodexTOML:      p.codexTOML(),
-		CodexPath:      CodexConfigPath(),
-		CursorJSON:     string(cursor),
-		CursorPath:     CursorConfigPath(),
-		Desktop:        p.desktopInfo(),
-		Code:           p.codeInfo(ctx, false),
-		Codex:          p.codexInfo(ctx, false),
-		Cursor:         p.cursorInfo(),
+		Endpoint:        p.endpointFor(ctx),
+		Command:         "claude " + shellJoin(p.codeArgs()),
+		JSON:            string(snippet),
+		DesktopPath:     DesktopConfigPath(),
+		AgentPrompt:     agentPrompt(p.endpoint(), string(snippet)),
+		DesktopPrompt:   desktopPrompt(p.endpoint(), desktopCommandLine(p.desktopEntry()), desktopConfigPaths(), desktopEntryJSON(p.desktopEntry())),
+		QuitHint:        quitHint(),
+		DesktopReopens:  desktopControl,
+		CodexCommand:    "codex " + shellJoin(p.codexArgs()),
+		CodexTOML:       p.codexTOML(),
+		CodexPath:       CodexConfigPath(),
+		CursorJSON:      string(cursor),
+		CursorPath:      CursorConfigPath(),
+		AntigravityJSON: string(antigravity),
+		AntigravityPath: AntigravityConfigPath(),
+		Desktop:         p.desktopInfo(),
+		Code:            p.codeInfo(ctx, false),
+		Codex:           p.codexInfo(ctx, false),
+		Cursor:          p.cursorInfo(),
+		Antigravity:     p.antigravityInfo(),
 	}
 }
 
@@ -517,6 +571,8 @@ func (p *Panel) remoteSetup() setup {
 	bearer := "Bearer " + key
 	cursor, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{ServerName: map[string]any{
 		"url": addr, "headers": map[string]string{"Authorization": bearer}}}}, "", "  ")
+	antigravity, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{ServerName: map[string]any{
+		"serverUrl": addr, "headers": map[string]string{"Authorization": bearer}}}}, "", "  ")
 	return setup{
 		Remote:   true,
 		Key:      key,
@@ -524,11 +580,13 @@ func (p *Panel) remoteSetup() setup {
 		Command:  "claude " + shellJoin([]string{"mcp", "add", "--scope", "user", "--transport", "http", ServerName, addr, "--header", "Authorization: " + bearer}),
 		// The ChatGPT and Codex apps do not see a variable set in a terminal,
 		// so the key goes in the file, as a header.
-		CodexTOML:   "[mcp_servers." + ServerName + "]\nurl = \"" + addr + "\"\nhttp_headers = { \"Authorization\" = \"" + bearer + "\" }\n",
-		CodexPath:   "~/.codex/config.toml",
-		CursorJSON:  string(cursor),
-		CursorPath:  "~/.cursor/mcp.json",
-		AgentPrompt: remoteAgentPrompt(addr, key),
+		CodexTOML:       "[mcp_servers." + ServerName + "]\nurl = \"" + addr + "\"\nhttp_headers = { \"Authorization\" = \"" + bearer + "\" }\n",
+		CodexPath:       "~/.codex/config.toml",
+		CursorJSON:      string(cursor),
+		CursorPath:      "~/.cursor/mcp.json",
+		AntigravityJSON: string(antigravity),
+		AntigravityPath: "~/.gemini/config/mcp_config.json",
+		AgentPrompt:     remoteAgentPrompt(addr, key),
 	}
 }
 
@@ -542,7 +600,7 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 		byAccess[u.Access] = append(byAccess[u.Access], u)
 	}
 	configured := map[string]bool{"claude-desktop": s.Desktop.Configured, "claude-code": s.Code.Configured,
-		"codex": s.Codex.Configured, "cursor": s.Cursor.Configured}
+		"codex": s.Codex.Configured, "cursor": s.Cursor.Configured, "antigravity": s.Antigravity.Configured}
 	var own []Connection
 	// used fills in a row with what its access's uses say, and the tool it
 	// is when the row does not say: the first known one among them.
@@ -671,6 +729,7 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 	add("claude-code", "Claude Code", configured["claude-code"], "claude-code")
 	add("codex", "Codex", configured["codex"], codexClient)
 	add("cursor", "Grok Build", configured["cursor"], cursorClient, grokClient)
+	add("antigravity", "Antigravity", configured["antigravity"], antigravityClient)
 	for name, c := range byName {
 		bare = append(bare, Connection{Key: "client:" + name, ID: "client:" + name, Tool: p.toolLabel(ctx, name), Mark: markFor("", name),
 			Version: c.Version, Live: true, LastUsed: c.LastSeen, Renamable: true})
@@ -699,7 +758,7 @@ func (p *Panel) toolLabel(ctx context.Context, name string) string {
 // guideKeyOf is the connect flow's key of the tool a name is, or "".
 func guideKeyOf(name string) string {
 	name = strings.ToLower(name)
-	for _, k := range []struct{ prefix, key string }{{"claude-ai", "claude-desktop"}, {"claude-code", "claude-code"}, {codexClient, "codex"}, {cursorClient, "cursor"}, {grokClient, "cursor"}} {
+	for _, k := range []struct{ prefix, key string }{{"claude-ai", "claude-desktop"}, {"claude-code", "claude-code"}, {codexClient, "codex"}, {cursorClient, "cursor"}, {grokClient, "cursor"}, {antigravityClient, "antigravity"}} {
 		if strings.HasPrefix(name, k.prefix) {
 			return k.key
 		}
@@ -761,6 +820,10 @@ func desktopEntryJSON(entry map[string]any) string {
 
 // describeEntry says where a Desktop server entry points.
 func describeEntry(entry map[string]any) string {
+	// Antigravity's address goes under serverUrl.
+	if url, ok := entry["serverUrl"].(string); ok {
+		return url
+	}
 	if url, ok := entry["url"].(string); ok {
 		return url
 	}
@@ -826,6 +889,9 @@ const (
 	codexClient  = "codex-mcp-client"
 	cursorClient = "cursor"
 	grokClient   = "grok"
+	// antigravityClient is how Antigravity's name starts: it connects as
+	// antigravity-client, from the app, the editor and agy alike.
+	antigravityClient = "antigravity"
 )
 
 // addCursor writes the server into Cursor's mcp.json, which every project
@@ -861,6 +927,87 @@ func (p *Panel) removeCursor() error {
 func CursorConfigPath() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".cursor", "mcp.json")
+}
+
+// addAntigravity writes the server into Antigravity's mcp_config.json,
+// which its app, its editor and its command line (agy) share, keeping a copy
+// of the file first.
+func (p *Panel) addAntigravity(replace bool, key string) error {
+	if info := p.antigravityInfo(); info.Other != "" && !replace {
+		return errConflict{"Antigravity", info.Other}
+	}
+	return editAntigravity(func(servers map[string]any) {
+		for _, name := range legacyNames {
+			delete(servers, name)
+		}
+		servers[ServerName] = p.antigravityEntryWith(key)
+	})
+}
+
+func (p *Panel) removeAntigravity() error {
+	if p.antigravityInfo().Other != "" {
+		return nil
+	}
+	if _, err := os.Stat(AntigravityConfigPath()); err != nil {
+		return nil
+	}
+	return editAntigravity(func(servers map[string]any) {
+		delete(servers, ServerName)
+		for _, name := range legacyNames {
+			delete(servers, name)
+		}
+	})
+}
+
+// editAntigravity rewrites Antigravity's configuration through f, and the
+// file older versions kept in ~/.gemini/antigravity too, when it is a file
+// of its own: since 2.0 that one is a link to the new one, or gone. A link
+// is followed, so the file it points at changes and the link stays.
+func editAntigravity(f func(servers map[string]any)) error {
+	done := map[string]bool{}
+	for i, path := range []string{AntigravityConfigPath(), antigravityLegacyConfigPath()} {
+		real := realConfigPath(path)
+		if done[real] {
+			continue
+		}
+		if _, err := os.Stat(real); err != nil && i > 0 {
+			continue // the old file, when there is none, is not made
+		}
+		done[real] = true
+		if err := editServers(real, "Antigravity", f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// realConfigPath is the file a configuration path names, past any link, or
+// the path itself when it does not exist yet.
+func realConfigPath(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
+}
+
+// AntigravityConfigPath is Antigravity's configuration for every project:
+// ~/.gemini/config/mcp_config.json since 2.0, shared by its app, its editor
+// and agy (antigravity.google/docs/mcp). An older version, without that
+// folder, kept it in ~/.gemini/antigravity, which is used then.
+func AntigravityConfigPath() string {
+	home, _ := os.UserHomeDir()
+	dir := filepath.Join(home, ".gemini", "config")
+	if _, err := os.Stat(dir); err != nil {
+		if _, err := os.Stat(antigravityLegacyConfigPath()); err == nil {
+			return antigravityLegacyConfigPath()
+		}
+	}
+	return filepath.Join(dir, "mcp_config.json")
+}
+
+func antigravityLegacyConfigPath() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".gemini", "antigravity", "mcp_config.json")
 }
 
 // addCodex registers the server with Codex, whose app, command line and

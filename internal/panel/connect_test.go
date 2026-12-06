@@ -44,7 +44,7 @@ func TestConnectStepsSeenFromOutsideTheServer(t *testing.T) {
 	if !set.Remote || set.Endpoint != "https://wa.example.com/mcp" {
 		t.Fatalf("setup seen from outside: remote %v, endpoint %q", set.Remote, set.Endpoint)
 	}
-	if set.Desktop.Found || set.Code.Found || set.Codex.Found || set.Cursor.Found {
+	if set.Desktop.Found || set.Code.Found || set.Codex.Found || set.Cursor.Found || set.Antigravity.Found {
 		t.Error("seen from outside, the server's own programs and files must not be looked at")
 	}
 	l := layout{Active: "conectar", Remote: true, ServerMode: true, PublicMCP: "https://wa.example.com/mcp"}
@@ -55,6 +55,8 @@ func TestConnectStepsSeenFromOutsideTheServer(t *testing.T) {
 		"codex": {"~/.codex/config.toml", "url = &#34;https://wa.example.com/mcp&#34;",
 			"http_headers = { &#34;Authorization&#34; = &#34;Bearer SUA_CHAVE&#34; }", `href="/conexoes#chave-dialog"`},
 		"cursor": {"~/.cursor/mcp.json", "&#34;url&#34;: &#34;https://wa.example.com/mcp&#34;", "&#34;Authorization&#34;: &#34;Bearer SUA_CHAVE&#34;",
+			`href="/conexoes#chave-dialog"`},
+		"antigravity": {"~/.gemini/config/mcp_config.json", "&#34;serverUrl&#34;: &#34;https://wa.example.com/mcp&#34;", "&#34;Authorization&#34;: &#34;Bearer SUA_CHAVE&#34;",
 			`href="/conexoes#chave-dialog"`},
 		"outra": {"URL: https://wa.example.com/mcp", "Authorization: Bearer SUA_CHAVE", `href="/conexoes#chave-dialog"`},
 	}

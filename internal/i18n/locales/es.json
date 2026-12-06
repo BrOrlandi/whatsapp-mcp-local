@@ -1295,5 +1295,22 @@
  "Feche o Claude Desktop por completo e tente de novo.": "Cierra Claude Desktop por completo e inténtalo de nuevo.",
  "Esta ferramenta não tem chave própria. Com Pedir permissão ligado, ela só volta a usar o WhatsApp depois que você permitir, ou com uma chave.": "Esta herramienta no tiene clave propia. Con Pedir permiso activado, solo vuelve a usar WhatsApp después de que la permitas, o con una clave.",
  "Ferramentas sem uma chave própria. Com Pedir permissão ligado, elas só usam o WhatsApp depois que você permitir, ou com uma chave, que você dá em Gerenciar.": "Herramientas sin una clave propia. Con Pedir permiso activado, solo usan WhatsApp después de que las permitas, o con una clave, que das en Administrar.",
- "As ferramentas que usam o token deste computador continuam entrando.": "Las herramientas que usan el token de esta computadora siguen entrando."
+ "As ferramentas que usam o token deste computador continuam entrando.": "Las herramientas que usan el token de esta computadora siguen entrando.",
+ "Antigravity": "Antigravity",
+ "o Antigravity": "Antigravity",
+ "Conectar o Antigravity": "Conectar Antigravity",
+ "Antigravity conectado": "Antigravity conectado",
+ "O app de IA para programar do Google.": "La app de IA para programar de Google.",
+ "o Antigravity não parece estar instalado": "Antigravity no parece estar instalado",
+ "Adicione o WhatsApp ao Antigravity": "Agrega WhatsApp a Antigravity",
+ "O app, o editor e o terminal (agy) do Antigravity leem a mesma configuração, então um clique vale para os três.": "La app, el editor y la terminal (agy) de Antigravity leen la misma configuración, así que un clic sirve para los tres.",
+ "O Antigravity não parece estar instalado neste computador.": "Antigravity no parece estar instalado en esta computadora.",
+ "Baixar o Antigravity": "Descargar Antigravity",
+ "Adicionar ao Antigravity": "Agregar a Antigravity",
+ "Abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto.": "Abre el archivo de abajo, que Antigravity también abre desde su configuración de MCP, y pega el texto. Si ya hay otros servidores en el archivo, agrega solo el fragmento <code>\"%s\"</code> dentro de <code>mcpServers</code>, sin borrar el resto.",
+ "No seu computador, abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto, trocando %s pela chave que você criou. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto.": "En tu computadora, abre el archivo de abajo, que Antigravity también abre desde su configuración de MCP, y pega el texto, cambiando %s por la clave que creaste. Si ya hay otros servidores en el archivo, agrega solo el fragmento <code>\"%s\"</code> dentro de <code>mcpServers</code>, sin borrar el resto.",
+ "Feche o Antigravity e abra de novo": "Cierra Antigravity y ábrelo de nuevo",
+ "Depois, peça ao agente do Antigravity o que quiser do seu WhatsApp.": "Después, pide al agente de Antigravity lo que quieras de tu WhatsApp.",
+ "Atualizar o Antigravity agora": "Actualizar Antigravity ahora",
+ "Pronto. Agora feche o Antigravity e abra de novo.": "Listo. Ahora cierra Antigravity y ábrelo de nuevo."
 }

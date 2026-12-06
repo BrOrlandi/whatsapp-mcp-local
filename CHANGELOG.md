@@ -30,6 +30,13 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   precisam de uma chave própria; antes de ligar, o app lista as ferramentas
   que ficariam sem acesso e dá uma chave a cada uma com um clique. Tudo
   acontece no computador, sem passar pela internet.
+- **Antigravity, o app de IA para programar do Google.** Ele aparece no
+  *Conectar*, com o ícone dele, e um clique põe o WhatsApp na configuração que
+  o app, o editor e o terminal (`agy`) do Antigravity leem juntos
+  (`~/.gemini/config/mcp_config.json`), sem mexer nos outros servidores do
+  arquivo e guardando uma cópia dele antes. Como nas outras ferramentas, você
+  escolhe *Completo* ou *Só leitura*, e ele ganha uma chave só dele em *Suas
+  conexões*.
 
 - **Servidor: enviar um arquivo que está no seu computador.** Antes, uma
   ferramenta de IA ligada ao servidor só conseguia mandar uma foto ou um

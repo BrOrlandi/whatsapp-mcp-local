@@ -1015,6 +1015,8 @@ var guides = []guide{
 		i18n.N("Conectar o ChatGPT / Codex"), i18n.N("o Codex"), i18n.N("Codex conectado")},
 	{"cursor", i18n.N("Grok Build"), i18n.N("O app de IA para programar da xAI."), "cursor", cursorClient,
 		i18n.N("Conectar o Grok Build"), i18n.N("o Grok Build"), i18n.N("Grok Build conectado")},
+	{"antigravity", i18n.N("Antigravity"), i18n.N("O app de IA para programar do Google."), "antigravity", antigravityClient,
+		i18n.N("Conectar o Antigravity"), i18n.N("o Antigravity"), i18n.N("Antigravity conectado")},
 	{"outra", i18n.N("Outra ferramenta"), i18n.N("Windsurf e outras que aceitem MCP."), "grid", "",
 		i18n.N("Conectar outra ferramenta"), i18n.N("a ferramenta"), i18n.N("Ferramenta conectada")},
 }
@@ -1472,7 +1474,7 @@ func (p *Panel) renameConnection(r *http.Request) (string, error) {
 
 func (p *Panel) apiState(r *http.Request) (any, error) {
 	s := p.snapshot(r.Context())
-	set := setup{Desktop: p.desktopInfo(), Code: p.code.info, Codex: p.codex.info, Cursor: p.cursorInfo()}
+	set := setup{Desktop: p.desktopInfo(), Code: p.code.info, Codex: p.codex.info, Cursor: p.cursorInfo(), Antigravity: p.antigravityInfo()}
 	live := 0
 	for _, c := range p.connections(r.Context(), set) {
 		if c.Live {
@@ -1667,7 +1669,7 @@ func (p *Panel) apiAddClient(r *http.Request) (any, error) {
 
 // toolTitle is the name of a tool the panel configures, or "".
 func toolTitle(tool string) string {
-	return map[string]string{"claude-desktop": "Claude Desktop", "claude-code": "Claude Code", "codex": "Codex", "cursor": "Grok Build"}[tool]
+	return map[string]string{"claude-desktop": "Claude Desktop", "claude-code": "Claude Code", "codex": "Codex", "cursor": "Grok Build", "antigravity": "Antigravity"}[tool]
 }
 
 // configureTool writes this WhatsApp into a tool's configuration with a key
@@ -1694,6 +1696,8 @@ func (p *Panel) configureTool(ctx context.Context, tool string, readOnly, replac
 		err = p.addCodex(ctx, replace, key)
 	case "cursor":
 		err = p.addCursor(replace, key)
+	case "antigravity":
+		err = p.addAntigravity(replace, key)
 	}
 	if err != nil {
 		_ = p.State.RevokeLocalKey(ctx, k.ID, time.Now())
@@ -1723,6 +1727,8 @@ func (p *Panel) configuredIn(ctx context.Context, client string) (string, bool) 
 		return CodexConfigPath(), p.codexInfo(ctx, true).Configured
 	case "cursor":
 		return CursorConfigPath(), p.cursorInfo().Configured
+	case "antigravity":
+		return AntigravityConfigPath(), p.antigravityInfo().Configured
 	}
 	return "", false
 }

@@ -112,7 +112,8 @@
             "claude-desktop": result.reopened ? t("O Claude Desktop foi fechado e aberto de novo para carregar o WhatsApp.") : t("Agora feche o Claude Desktop por completo e abra de novo."),
             "claude-code": t("Pronto. Agora abra uma sessão nova do Claude Code."),
             "codex": t("Pronto. Agora abra uma conversa nova no Codex."),
-            "cursor": t("Pronto. Agora feche o Grok Build e abra de novo.")
+            "cursor": t("Pronto. Agora feche o Grok Build e abra de novo."),
+            "antigravity": t("Pronto. Agora feche o Antigravity e abra de novo.")
           }[client];
         }
         helpAfter(90);

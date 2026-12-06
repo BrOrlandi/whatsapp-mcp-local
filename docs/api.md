@@ -43,6 +43,7 @@ precisar da janela. O app e a versão de linha de comando têm a mesma API; só
 | `POST /api/clients/claude-desktop` | O mesmo no Claude Desktop (chat e Cowork), que precisa ser reiniciado |
 | `POST /api/clients/codex` | O mesmo no Codex (o do app do ChatGPT, o app do Codex, o terminal e o editor), pelo comando `codex mcp add` |
 | `POST /api/clients/cursor` | O mesmo no Grok Build (antes Cursor), no `~/.cursor/mcp.json` de todos os projetos (com uma cópia do arquivo anterior) |
+| `POST /api/clients/antigravity` | O mesmo no Antigravity (app, editor e `agy`), no `~/.gemini/config/mcp_config.json` (com uma cópia do arquivo anterior) |
 | `POST /api/app/open` | Só no app: abre a janela, opcionalmente numa página: `{"path": "/status"}` |
 | `GET /api/webhooks` | Os webhooks, com o estado e a última entrega de cada um ([abaixo](#webhooks)) |
 | `POST /api/webhooks` | Cria um webhook e devolve o segredo que assina as entregas |

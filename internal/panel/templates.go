@@ -273,6 +273,27 @@ configures it, with Completo marked: the choice goes with its key. */}}
 <pre data-copy><code>{{.Setup.CursorJSON}}</code></pre></div></li>
 <li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Grok Build e abra de novo"}}</h2>
 <p class="muted">{{t "Depois, peça ao agente do Grok Build o que quiser do seu WhatsApp."}}</p></li>
+{{else if and (eq .Tool.Key "antigravity") .Setup.Remote}}
+{{template "keystep" .}}
+<li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Antigravity"}}</h2>
+<p class="muted">{{tf "No seu computador, abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto, trocando %s pela chave que você criou. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." .Setup.Key serverName}}</p>
+<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.AntigravityPath}}</span></div>
+<pre data-copy><code>{{.Setup.AntigravityJSON}}</code></pre></div></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Antigravity e abra de novo"}}</h2>
+<p class="muted">{{t "Depois, peça ao agente do Antigravity o que quiser do seu WhatsApp."}}</p></li>
+{{else if eq .Tool.Key "antigravity"}}
+<li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Antigravity"}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-antigravity"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-antigravity">{{t "O app, o editor e o terminal (agy) do Antigravity leem a mesma configuração, então um clique vale para os três."}}</span></span></h2>
+{{if not .Setup.Antigravity.Found}}<p class="note">{{t "O Antigravity não parece estar instalado neste computador."}} <a href="https://antigravity.google/download" target="_blank" rel="noopener">{{t "Baixar o Antigravity"}}</a></p>{{end}}
+{{template "accesspick" .}}
+<div class="actions"><button class="btn" type="button" data-add-client="antigravity">{{if .Setup.Antigravity.Configured}}{{t "Configurar de novo"}}{{else}}{{t "Adicionar ao Antigravity"}}{{end}}</button></div>
+<p class="busy" data-client-note="antigravity" role="status" hidden></p>
+<details class="resend"><summary>{{t "Prefiro fazer à mão"}}</summary>
+<p class="muted">{{tf "Abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}}</p>
+<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.AntigravityPath}}</span></div>
+<pre data-copy><code>{{.Setup.AntigravityJSON}}</code></pre></div>
+</details></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Antigravity e abra de novo"}}</h2>
+<p class="muted">{{t "Depois, peça ao agente do Antigravity o que quiser do seu WhatsApp."}}</p></li>
 {{else if eq .Tool.Key "cursor"}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Grok Build"}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-grok-cursor"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-grok-cursor">{{t "O Grok Build é o antigo Cursor. A configuração vai para o mesmo arquivo de antes (~/.cursor/mcp.json), que o Grok Build lê, no app e no terminal."}}</span></span></h2>
 {{if not .Setup.Cursor.Found}}<p class="note">{{t "O Grok Build não parece estar instalado neste computador."}} <a href="https://grok.com/product/download#build" target="_blank" rel="noopener">{{t "Baixar o Grok Build"}}</a></p>{{end}}
@@ -408,7 +429,7 @@ without one are that one button, whose question says what happens. */}}
 <div class="dialog__actions"><button class="btn btn--danger" type="submit" form="{{.DialogID}}-remover" data-confirm="#{{.DialogID}}-confirmar">{{if .Credential}}{{t "Cortar acesso"}}{{else}}{{t "Desconectar"}}{{end}}</button><span class="actions actions--end"><a class="btn btn--quiet" href="#suas-conexoes">{{if or .Renamable .Credential}}{{t "Cancelar"}}{{else}}{{t "Fechar"}}{{end}}</a>{{if or .Renamable .Credential}}<button class="btn" type="submit" form="{{.DialogID}}-salvar">{{t "Salvar"}}</button>{{end}}</span></div>
 <div class="confirm" role="group" aria-labelledby="{{.DialogID}}-confirmar-titulo" id="{{.DialogID}}-confirmar" hidden>
 {{if .Credential}}<p class="confirm__title" id="{{.DialogID}}-confirmar-titulo">{{t "Cortar o acesso?"}}</p>
-<p class="confirm__text">{{if eq .Credential "local"}}{{if .Key}}{{if eq .Key "claude-desktop"}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora, e a configuração do WhatsApp sai dele (com uma cópia do arquivo guardada ao lado)." .Tool}}{{else if or (eq .Key "claude-code") (eq .Key "codex") (eq .Key "cursor")}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora, e a configuração do WhatsApp sai dele." .Tool}}{{else}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora." .Tool}}{{end}}{{else}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora." .Tool}}{{end}}{{else}}{{t "A ferramenta para de usar o seu WhatsApp na hora. Para voltar, ela precisa entrar de novo ou de uma chave nova."}}{{end}} {{t "As suas outras conexões continuam funcionando normalmente."}}</p>
+<p class="confirm__text">{{if eq .Credential "local"}}{{if .Key}}{{if eq .Key "claude-desktop"}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora, e a configuração do WhatsApp sai dele (com uma cópia do arquivo guardada ao lado)." .Tool}}{{else if or (eq .Key "claude-code") (eq .Key "codex") (eq .Key "cursor") (eq .Key "antigravity")}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora, e a configuração do WhatsApp sai dele." .Tool}}{{else}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora." .Tool}}{{end}}{{else}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora." .Tool}}{{end}}{{else}}{{t "A ferramenta para de usar o seu WhatsApp na hora. Para voltar, ela precisa entrar de novo ou de uma chave nova."}}{{end}} {{t "As suas outras conexões continuam funcionando normalmente."}}</p>
 <span class="actions actions--end"><button class="btn btn--quiet" type="button" data-confirm-no>{{t "Não cortar"}}</button><button class="btn btn--danger" type="submit" form="{{.DialogID}}-remover">{{t "Cortar mesmo"}}</button></span>
 {{else}}<p class="confirm__title" id="{{.DialogID}}-confirmar-titulo">{{t "Desconectar esta ferramenta?"}}</p>
 <p class="confirm__text">{{if .Configured}}{{if eq .Key "claude-desktop"}}{{tf "A configuração do WhatsApp é removida do <strong>%s</strong> (com uma cópia do arquivo guardada ao lado). Ele perde o acesso quando for reiniciado." .Tool}}{{else}}{{tf "A configuração do WhatsApp é removida do <strong>%s</strong>. Ele perde o acesso quando for reiniciado." .Tool}}{{end}}{{else}}{{tf "O <strong>%s</strong> sai desta lista. Se ele ainda tiver a configuração, volta a aparecer quando usar o WhatsApp de novo: remova-a na própria ferramenta." .Tool}}{{end}} {{t "As suas outras conexões continuam funcionando normalmente."}}</p>
@@ -784,9 +805,12 @@ without one are that one button, whose question says what happens. */}}
 </ul>
 <p class="busy" data-client-note="claude-code" role="status" hidden></p>
 <p class="busy" data-client-note="codex" role="status" hidden></p>
-{{if or .Setup.Cursor.Configured .Setup.Cursor.Stale}}<ul class="rows" style="margin-top:12px"><li class="row"><span class="row__main"><span class="row__title">Cursor</span><span class="row__meta">{{if .Setup.Cursor.Configured}}{{t "Já usa o endereço novo."}}{{else}}{{t "Ele guarda o endereço com a porta: atualize com um clique."}}{{end}}</span></span>
+{{if or .Setup.Cursor.Configured .Setup.Cursor.Stale}}<ul class="rows" style="margin-top:12px"><li class="row"><span class="row__main"><span class="row__title">{{t "Grok Build"}}</span><span class="row__meta">{{if .Setup.Cursor.Configured}}{{t "Já usa o endereço novo."}}{{else}}{{t "Ele guarda o endereço com a porta: atualize com um clique."}}{{end}}</span></span>
 {{if not .Setup.Cursor.Configured}}<button class="btn btn--small" type="button" data-add-client="cursor">{{t "Atualizar o Grok Build agora"}}</button>{{end}}</li></ul>
 <p class="busy" data-client-note="cursor" role="status" hidden></p>{{end}}
+{{if or .Setup.Antigravity.Configured .Setup.Antigravity.Stale}}<ul class="rows" style="margin-top:12px"><li class="row"><span class="row__main"><span class="row__title">{{t "Antigravity"}}</span><span class="row__meta">{{if .Setup.Antigravity.Configured}}{{t "Já usa o endereço novo."}}{{else}}{{t "Ele guarda o endereço com a porta: atualize com um clique."}}{{end}}</span></span>
+{{if not .Setup.Antigravity.Configured}}<button class="btn btn--small" type="button" data-add-client="antigravity">{{t "Atualizar o Antigravity agora"}}</button>{{end}}</li></ul>
+<p class="busy" data-client-note="antigravity" role="status" hidden></p>{{end}}
 <p class="muted">{{t "Outras ferramentas (Windsurf e outras) guardam o endereço antigo e precisam ser configuradas de novo. Mande isto no chat delas:"}}</p>
 <div class="snippet"><pre class="plain" data-copy><code>{{.Setup.AgentPrompt}}</code></pre></div>
 </div></section>

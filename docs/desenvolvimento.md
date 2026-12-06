@@ -206,6 +206,15 @@ os testes. O instalador do Windows não é assinado.
   1.10 sair, o site ainda descreve a 1.9. No mesmo push da release:
   - [ ] `site/servidor/index.html` (e `en`/`es`): "tudo, ou só ler" vira
     "Completo ou Só leitura".
+- **Na 1.10, junto com a release: o site cita o Antigravity.** O Conectar da
+  1.10 tem o Antigravity entre as ferramentas; até a release, o site lista só
+  as da 1.9. No mesmo push da release:
+  - [ ] `site/index.html` (e `en`/`es`): as listas de ferramentas (o "um
+    clique liga…", a legenda *Escolher a ferramenta*, "como o Claude Desktop,
+    o Claude Code, o Codex e o Grok Build" e a pergunta de com quais
+    ferramentas funciona) ganham o Antigravity, que também liga com um clique;
+  - [ ] a captura da tela *Escolher a ferramenta* (`scripts/site-telas.sh`),
+    que passa a mostrar o Antigravity.
 - **A imagem Docker do modo servidor:** o `scripts/release.sh` confere logo no
   começo, antes de compilar ou notarizar qualquer coisa, que o Docker está
   rodando e guarda imagens de duas plataformas (o armazenamento containerd).
