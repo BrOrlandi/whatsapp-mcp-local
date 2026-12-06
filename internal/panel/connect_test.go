@@ -51,14 +51,14 @@ func TestConnectStepsSeenFromOutsideTheServer(t *testing.T) {
 	want := map[string][]string{
 		"claude-desktop": {"Adicionar conector personalizado", "<code>https://wa.example.com/mcp</code>", "senha do painel", `data-wait-tool="claude-ai"`},
 		"claude-code": {"claude mcp add --scope user --transport http whatsapp https://wa.example.com/mcp --header &#39;Authorization: Bearer SUA_CHAVE&#39;",
-			`href="/conexoes#chave-dialog"`},
+			`name="name" maxlength="60" required autocomplete="off" spellcheck="false" value="Claude Code"`},
 		"codex": {"~/.codex/config.toml", "url = &#34;https://wa.example.com/mcp&#34;",
-			"http_headers = { &#34;Authorization&#34; = &#34;Bearer SUA_CHAVE&#34; }", `href="/conexoes#chave-dialog"`},
+			"http_headers = { &#34;Authorization&#34; = &#34;Bearer SUA_CHAVE&#34; }", `value="ChatGPT / Codex"`},
 		"cursor": {"~/.cursor/mcp.json", "&#34;url&#34;: &#34;https://wa.example.com/mcp&#34;", "&#34;Authorization&#34;: &#34;Bearer SUA_CHAVE&#34;",
-			`href="/conexoes#chave-dialog"`},
+			`value="Grok Build"`},
 		"antigravity": {"~/.gemini/config/mcp_config.json", "&#34;serverUrl&#34;: &#34;https://wa.example.com/mcp&#34;", "&#34;Authorization&#34;: &#34;Bearer SUA_CHAVE&#34;",
-			`href="/conexoes#chave-dialog"`},
-		"outra": {"URL: https://wa.example.com/mcp", "Authorization: Bearer SUA_CHAVE", `href="/conexoes#chave-dialog"`},
+			`value="Antigravity"`},
+		"outra": {"URL: https://wa.example.com/mcp", "Authorization: Bearer SUA_CHAVE", `spellcheck="false" value=""`},
 	}
 	for _, g := range guides {
 		page := renderTool(t, g, set, l)
@@ -68,7 +68,7 @@ func TestConnectStepsSeenFromOutsideTheServer(t *testing.T) {
 			}
 		}
 		for _, unwanted := range []string{"127.0.0.1", "/data", "local-token-secret", "data-add-client", "claude_desktop_config.json",
-			"bearer_token_env_var", "não foi encontrado", "data-wait-help"} {
+			"bearer_token_env_var", "não foi encontrado", "data-wait-help", "/conexoes#chave-dialog"} {
 			if strings.Contains(page, unwanted) {
 				t.Errorf("%s seen from outside shows %q", g.Key, unwanted)
 			}
@@ -102,6 +102,54 @@ func TestConnectStepsOnThisComputer(t *testing.T) {
 			if g.Key != "outra" && !strings.Contains(page, `data-add-client="`+g.Key+`"`) {
 				t.Errorf("%s on this computer lost its button", g.Key)
 			}
+		}
+	}
+}
+
+// Seen from outside the server, only the Claude connector signs in, with no
+// key anywhere. Every other tool makes its key in the first step, with the
+// fields of the "Criar uma chave" modal, and that step holds the next one
+// until the key exists; every snippet after it carries the key's place, for
+// the page to fill in.
+func TestTheKeyIsMadeInTheFlowWhereTheToolDoesNotSignIn(t *testing.T) {
+	t.Setenv("HOME", "/data")
+	p := &Panel{PublicURL: "https://wa.example.com", Endpoint: func() string { return "http://127.0.0.1:47821/mcp" }}
+	ctx := caller.With(context.Background(), caller.Caller{Kind: caller.Panel, Origin: "https://wa.example.com"})
+	set := p.setup(ctx)
+	l := layout{Active: "conectar", Remote: true, ServerMode: true, PublicMCP: "https://wa.example.com/mcp"}
+	for _, g := range guides {
+		if g.SignsIn() != (g.Key == "claude-desktop") {
+			t.Errorf("%s signs in: %v", g.Key, g.SignsIn())
+		}
+		page := renderTool(t, g, set, l)
+		steps := page[strings.Index(page, `<ol class="flowsteps">`):]
+		if g.SignsIn() {
+			if strings.Contains(steps, "SUA_CHAVE") || strings.Contains(steps, "data-create-key") {
+				t.Errorf("%s, which signs in, asks for a key", g.Key)
+			}
+			continue
+		}
+		first := steps[:strings.Index(steps, "</li>")]
+		for _, w := range []string{"data-key-required", `action="/conexoes/chaves"`, `data-placeholder="SUA_CHAVE"`,
+			`id="chave-nome"`, `name="access" value="full" checked`, `name="access" value="read"`} {
+			if !strings.Contains(first, w) {
+				t.Errorf("%s's first step lacks %q", g.Key, w)
+			}
+		}
+		alt := strings.Index(first, "<details class=\"resend\" data-login-alt>")
+		if g.MaySignIn() != (alt >= 0) {
+			t.Errorf("%s offers signing in instead of the key: %v", g.Key, alt >= 0)
+		}
+		if alt >= 0 {
+			login := map[string]string{"claude-code": "<code>claude mcp add --scope user --transport http whatsapp https://wa.example.com/mcp</code>",
+				"codex": "<code>codex mcp add whatsapp --url https://wa.example.com/mcp</code>"}[g.Key]
+			if !strings.Contains(first[alt:], login) || strings.Contains(first[alt:], "SUA_CHAVE") || alt < strings.Index(first, "data-create-key") {
+				t.Errorf("%s: the sign-in alternative is not a keyless one below the key", g.Key)
+			}
+		}
+		rest := steps[len(first):]
+		if !strings.Contains(rest, "SUA_CHAVE") || !strings.Contains(rest, "data-key-filled") || strings.Contains(rest, "data-create-key") {
+			t.Errorf("%s: the next step does not take the key", g.Key)
 		}
 	}
 }

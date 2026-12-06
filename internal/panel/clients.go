@@ -121,8 +121,13 @@ type setup struct {
 	// use the public address and a key from Conexões (or the login, for
 	// Claude), and nothing is run or read on the server.
 	Remote bool
-	// Key stands for that key in the snippets, which the person replaces.
+	// Key stands for that key in the snippets: the page fills in the key it
+	// makes in the flow, or the person replaces it.
 	Key string
+	// LoginCommand and CodexLoginCommand add the server without a key, for
+	// Claude Code or Codex signing in with the panel's password instead.
+	LoginCommand      string
+	CodexLoginCommand string
 }
 
 // Connection is one row of "Suas conexões": one access to the WhatsApp. A
@@ -562,7 +567,8 @@ func (p *Panel) setup(ctx context.Context) setup {
 }
 
 // remoteSetup is the steps for a tool on another computer, reaching the
-// server by its public address with a key created in Conexões. The paths are
+// server by its public address with a key made in the flow (the Claude
+// connector signs in instead: guide.SignsIn). The paths are
 // the ones on that computer, written the way its owner knows them; the
 // server's own files and programs are never looked at.
 func (p *Panel) remoteSetup() setup {
@@ -580,13 +586,15 @@ func (p *Panel) remoteSetup() setup {
 		Command:  "claude " + shellJoin([]string{"mcp", "add", "--scope", "user", "--transport", "http", ServerName, addr, "--header", "Authorization: " + bearer}),
 		// The ChatGPT and Codex apps do not see a variable set in a terminal,
 		// so the key goes in the file, as a header.
-		CodexTOML:       "[mcp_servers." + ServerName + "]\nurl = \"" + addr + "\"\nhttp_headers = { \"Authorization\" = \"" + bearer + "\" }\n",
-		CodexPath:       "~/.codex/config.toml",
-		CursorJSON:      string(cursor),
-		CursorPath:      "~/.cursor/mcp.json",
-		AntigravityJSON: string(antigravity),
-		AntigravityPath: "~/.gemini/config/mcp_config.json",
-		AgentPrompt:     remoteAgentPrompt(addr, key),
+		CodexTOML:         "[mcp_servers." + ServerName + "]\nurl = \"" + addr + "\"\nhttp_headers = { \"Authorization\" = \"" + bearer + "\" }\n",
+		CodexPath:         "~/.codex/config.toml",
+		LoginCommand:      "claude " + shellJoin([]string{"mcp", "add", "--scope", "user", "--transport", "http", ServerName, addr}),
+		CodexLoginCommand: "codex " + shellJoin([]string{"mcp", "add", ServerName, "--url", addr}),
+		CursorJSON:        string(cursor),
+		CursorPath:        "~/.cursor/mcp.json",
+		AntigravityJSON:   string(antigravity),
+		AntigravityPath:   "~/.gemini/config/mcp_config.json",
+		AgentPrompt:       remoteAgentPrompt(addr, key),
 	}
 }
 

@@ -1021,6 +1021,19 @@ var guides = []guide{
 		i18n.N("Conectar outra ferramenta"), i18n.N("a ferramenta"), i18n.N("Ferramenta conectada")},
 }
 
+// SignsIn is whether the tool, on another computer, reaches the server mode
+// by its login (the panel's password, in the browser) rather than a key: only
+// the Claude connector. Every other tool gets a key, made in the flow's first
+// step, which holds the next step until the key exists (Bruno's call,
+// 2026-12-06: one way for them all, the one that always works).
+func (g guide) SignsIn() bool { return g.Key == "claude-desktop" }
+
+// MaySignIn is a tool that comes in with a key by default but can sign in
+// instead, offered as "Prefiro entrar com a senha do painel" under the key:
+// Claude Code and Codex, which sign in with this app's login (dynamic
+// registration, a loopback return address). Grok Build is not known to.
+func (g guide) MaySignIn() bool { return g.Key == "claude-code" || g.Key == "codex" }
+
 // toolChoice is a guide with where its tool stands: live, configured or "".
 type toolChoice struct {
 	guide
@@ -1775,8 +1788,16 @@ func funcs() template.FuncMap {
 		"changelogURL":  func() string { return brand.ChangelogURL },
 		"version":       func() string { return strings.TrimPrefix(mcp.Version, "v") },
 		"serverName":    func() string { return ServerName },
-		"tray":          trayName,
-		"mac":           func() bool { return runtime.GOOS == "darwin" },
+		// keyname is the name a key made in the connect flow starts with: the
+		// tool's, or none for "Outra ferramenta", which the person names.
+		"keyname": func(g guide) string {
+			if g.Key == "outra" {
+				return ""
+			}
+			return i18n.T(g.Name)
+		},
+		"tray": trayName,
+		"mac":  func() bool { return runtime.GOOS == "darwin" },
 		"accel": func(a string) string {
 			switch a {
 			case "metal":

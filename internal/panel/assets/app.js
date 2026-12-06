@@ -151,13 +151,30 @@
       step.insertBefore(count, step.firstChild);
       var nav = el("div", "actions flowstep__nav");
       if (i < steps.length - 1) {
-        // A step with its own button (Adicionar ao …) keeps it the main one
-        // until it has worked.
-        var own = step.querySelector("[data-add-client]");
+        // A step with its own button (Adicionar ao …, Criar a chave) keeps it
+        // the main one until it has worked. A key the next steps need holds
+        // them until it exists.
+        var own = step.querySelector("[data-add-client], form[data-create-key]");
         var next = el("button", own ? "btn btn--ghost" : "btn", t("Próximo passo"));
         next.type = "button";
         next.setAttribute("data-step-next", "");
-        next.addEventListener("click", function () { show(i + 1, true); });
+        next.addEventListener("click", function () { show(next.hasAttribute("data-step-last") ? steps.length - 1 : i + 1, true); });
+        if (step.querySelector("form[data-key-required]")) {
+          next.disabled = true;
+          var why = el("p", "muted flowstep__hold", t("Crie a chave para seguir."));
+          why.setAttribute("data-key-hold", "");
+          nav.appendChild(why);
+          // Signing in instead of the key skips the steps that use it.
+          var login = step.querySelector("details[data-login-alt]");
+          if (login) {
+            login.addEventListener("toggle", function () {
+              if (step.hasAttribute("data-key-ready")) return;
+              next.disabled = !login.open;
+              next.toggleAttribute("data-step-last", login.open);
+              why.hidden = login.open;
+            });
+          }
+        }
         nav.appendChild(next);
       }
       if (i > 0) {
@@ -175,6 +192,60 @@
     list.addEventListener("flowsteps:all", showAll);
     show(0, false);
   });
+
+  // ---- a key made in the connect flow ----
+  // The server mode's key for a tool, made without leaving the steps: it is
+  // shown once and written into every snippet that holds its placeholder.
+  document.querySelectorAll("form[data-create-key]").forEach(function (form) {
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var button = form.querySelector("button[type=submit]");
+      var note = form.querySelector("[data-key-note]");
+      var text = button.textContent;
+      button.disabled = true;
+      button.textContent = t("Criando a chave…");
+      note.hidden = true;
+      fetch(form.action, {
+        method: "POST", credentials: "same-origin", headers: { Accept: "application/json" },
+        body: new URLSearchParams(new FormData(form))
+      }).then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (data) {
+          if (!response.ok || !data.key) throw new Error(data.error || t("erro %d", response.status));
+          return data;
+        });
+      }).then(function (made) {
+        keyMade(form, made.key);
+      }).catch(function (error) {
+        button.disabled = false;
+        button.textContent = text;
+        note.hidden = false;
+        note.textContent = error.message;
+      });
+    });
+  });
+  function keyMade(form, key) {
+    var placeholder = form.getAttribute("data-placeholder");
+    var scope = form.closest("ol.flowsteps") || document;
+    form.hidden = true;
+    var shown = form.nextElementSibling;
+    if (shown && shown.hasAttribute("data-key-made")) {
+      shown.querySelector("[data-key-value]").textContent = key;
+      shown.hidden = false;
+    }
+    if (placeholder) {
+      scope.querySelectorAll("pre code").forEach(function (code) {
+        if (code.textContent.indexOf(placeholder) >= 0) code.textContent = code.textContent.split(placeholder).join(key);
+      });
+    }
+    scope.querySelectorAll("[data-key-pending]").forEach(function (node) { node.hidden = true; });
+    scope.querySelectorAll("[data-key-filled]").forEach(function (node) { node.hidden = false; });
+    var step = form.closest(".flowstep");
+    if (!step) return;
+    step.setAttribute("data-key-ready", "");
+    step.querySelectorAll("[data-key-hold], details[data-login-alt]").forEach(function (node) { node.remove(); });
+    var next = step.querySelector("[data-step-next]");
+    if (next) { next.disabled = false; next.removeAttribute("data-step-last"); next.classList.remove("btn--ghost"); next.focus(); }
+  }
 
   // ---- waiting for a client ----
   // The daemon stamps every client that talks to it, so the page only has to

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/httpserver"
@@ -38,7 +39,8 @@ func (p *Panel) registerRemoteAccess(mux httpserver.Mux) {
 		return "conexoes", p.accessPage(r, "", "")
 	}))
 	// Creating a key answers with the page itself, which shows the key the
-	// one time it is ever seen: a redirect would carry it in an address.
+	// one time it is ever seen: a redirect would carry it in an address. The
+	// connect flow asks for JSON instead, to fill the key into its steps.
 	mux.HandleFunc("POST /conexoes/chaves", func(w http.ResponseWriter, r *http.Request) {
 		if callerRefused(w, r) {
 			return
@@ -49,12 +51,23 @@ func (p *Panel) registerRemoteAccess(mux httpserver.Mux) {
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 		key, k, err := public.CreateKey(r.Context(), p.State, r.PostFormValue("name"), r.PostFormValue("read_only") != "" || r.PostFormValue("access") == "read", time.Now())
+		asJSON := strings.Contains(r.Header.Get("Accept"), "application/json")
 		if err != nil {
 			msg := err.Error()
 			if errors.Is(err, public.ErrKeyName) {
 				msg = i18n.T("Dê um nome à chave, com até 60 letras, como o da ferramenta que vai usá-la.")
 			}
+			if asJSON {
+				w.Header().Set("Cache-Control", "no-store")
+				oauthJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
+				return
+			}
 			http.Redirect(w, r, withError("/conexoes#chave-dialog", msg), http.StatusSeeOther)
+			return
+		}
+		if asJSON {
+			w.Header().Set("Cache-Control", "no-store")
+			oauthJSON(w, http.StatusOK, map[string]string{"key": key, "name": k.Name})
 			return
 		}
 		var body bytes.Buffer

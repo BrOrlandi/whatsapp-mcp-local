@@ -229,9 +229,14 @@ dois jeitos de uma ferramenta entrar:
 - **Pelo login:** você cola o endereço na ferramenta, ela abre uma página do
   seu servidor, você digita a senha do painel e escolhe o que ela pode fazer.
   É o jeito do Claude no navegador e no celular e do ChatGPT.
-- **Com uma chave:** você cria uma chave no painel (*Nova conexão*, *Criar uma chave*), e a
-  ferramenta a manda em cada pedido. É o jeito das ferramentas que não fazem
-  login: scripts, n8n, alguns agentes.
+- **Com uma chave:** você cria uma chave no painel, e a ferramenta a manda em
+  cada pedido. É o jeito das ferramentas que não fazem login (scripts, n8n,
+  alguns agentes) e o padrão do *Conectar ferramenta de IA* para o Claude
+  Code, o Codex, o Grok Build e as outras: o primeiro passo cria a chave ali
+  mesmo (nome e *Completo* ou *Só leitura*, como em *Criar uma chave*), e o
+  passo seguinte já traz o comando ou o trecho com ela. No Claude Code e no
+  Codex, *Prefiro entrar com a senha do painel* mostra o comando sem chave,
+  para entrar pelo login.
 
 Na página de autorização, o que aparece em destaque é o endereço para onde
 você volta depois de aprovar, como `claude.ai`. O nome que o aplicativo dá a

@@ -225,7 +225,7 @@ configures it, with Completo marked: the choice goes with its key. */}}
 {{else if and (eq .Tool.Key "claude-code") .Setup.Remote}}
 {{template "keystep" .}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Claude Code"}}</h2>
-<p class="muted">{{tf "No terminal do seu computador, rode este comando, trocando %s pela chave que você criou:" .Setup.Key}}</p>
+<p class="muted">{{t "No terminal do seu computador, rode este comando."}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Comando"}}</span></div>
 <pre data-copy><code>{{.Setup.Command}}</code></pre></div></li>
 <li class="flowstep"><h2 class="flowstep__title">{{t "Abra uma sessão nova do Claude Code"}}</h2>
@@ -245,7 +245,7 @@ configures it, with Completo marked: the choice goes with its key. */}}
 {{else if and (eq .Tool.Key "codex") .Setup.Remote}}
 {{template "keystep" .}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Codex"}}</h2>
-<p class="muted">{{tf "No seu computador, acrescente este trecho ao arquivo de configuração do Codex, trocando %s pela chave que você criou. Ele vale para o app do ChatGPT, o app do Codex, o terminal e o editor de código." .Setup.Key}}</p>
+<p class="muted">{{t "Acrescente este trecho ao arquivo de configuração do Codex, que vale para o app do ChatGPT, o app do Codex, o terminal e o editor de código."}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.CodexPath}}</span></div>
 <pre data-copy><code>{{.Setup.CodexTOML}}</code></pre></div></li>
 <li class="flowstep"><h2 class="flowstep__title">{{t "Abra uma conversa nova no Codex"}}</h2>
@@ -268,7 +268,7 @@ configures it, with Completo marked: the choice goes with its key. */}}
 {{else if and (eq .Tool.Key "cursor") .Setup.Remote}}
 {{template "keystep" .}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Grok Build"}}</h2>
-<p class="muted">{{tf "No seu computador, abra o arquivo abaixo, que o Grok Build também abre pelas configurações de MCP dele, e cole o texto, trocando %s pela chave que você criou. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." .Setup.Key serverName}}</p>
+<p class="muted">{{tf "Abra o arquivo abaixo, que o Grok Build também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.CursorPath}}</span></div>
 <pre data-copy><code>{{.Setup.CursorJSON}}</code></pre></div></li>
 <li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Grok Build e abra de novo"}}</h2>
@@ -276,7 +276,7 @@ configures it, with Completo marked: the choice goes with its key. */}}
 {{else if and (eq .Tool.Key "antigravity") .Setup.Remote}}
 {{template "keystep" .}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Antigravity"}}</h2>
-<p class="muted">{{tf "No seu computador, abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto, trocando %s pela chave que você criou. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." .Setup.Key serverName}}</p>
+<p class="muted">{{tf "Abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.AntigravityPath}}</span></div>
 <pre data-copy><code>{{.Setup.AntigravityJSON}}</code></pre></div></li>
 <li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Antigravity e abra de novo"}}</h2>
@@ -310,7 +310,7 @@ configures it, with Completo marked: the choice goes with its key. */}}
 {{else}}
 {{if .Setup.Remote}}{{template "keystep" .}}{{end}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Peça para a sua ferramenta se configurar"}}</h2>
-<p class="muted">{{if .Setup.Remote}}{{tf "Serve para o Windsurf e qualquer outra que aceite MCP. Copie o texto abaixo, troque %s pela chave que você criou e mande no chat dela." .Setup.Key}}{{else}}{{t "Serve para o Windsurf e qualquer outra que aceite MCP. Copie o texto abaixo e mande no chat dela."}}{{end}}</p>
+<p class="muted">{{if .Setup.Remote}}{{t "Serve para o Windsurf e qualquer outra que aceite MCP. Copie o texto abaixo e mande no chat dela."}} {{template "keyhint" .}}{{else}}{{t "Serve para o Windsurf e qualquer outra que aceite MCP. Copie o texto abaixo e mande no chat dela."}}{{end}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Copie e mande para a sua ferramenta"}}</span></div>
 <pre class="plain" data-copy><code>{{.Setup.AgentPrompt}}</code></pre></div></li>
 <li class="flowstep"><h2 class="flowstep__title">{{t "Reinicie a ferramenta"}}</h2>
@@ -331,9 +331,48 @@ configures it, with Completo marked: the choice goes with its key. */}}
 
 {{/* On the server's public address, a tool on another computer enters with a
 key, made in Conexões, which opens beside these steps. */}}
+{{/* The server mode's key step, for a tool that does not sign in: the key
+is made right here, shown once and filled into the next steps, and the next
+step waits for it (app.js, data-key-required). */}}
 {{define "keystep"}}<li class="flowstep"><h2 class="flowstep__title">{{t "Crie uma chave para esta ferramenta"}}</h2>
-<p class="muted">{{t "Em Conexões, crie uma chave com o nome da ferramenta e copie. Ela aparece uma vez só."}} <span class="tip" tabindex="0" aria-describedby="tip-chave-passo"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-chave-passo">{{t "A ferramenta manda a chave em cada pedido, no cabeçalho Authorization: Bearer. Em Conexões, dá para cortar o acesso dela quando quiser."}}</span></span></p>
-<div class="actions"><a class="btn btn--ghost" href="/conexoes#chave-dialog" target="_blank" rel="noopener">{{t "Criar uma chave"}}</a></div></li>{{end}}
+<p class="muted">{{t "Esta ferramenta entra neste servidor com uma chave. Crie a chave aqui: ela já vai preenchida no próximo passo."}} <span class="tip" tabindex="0" aria-describedby="tip-chave-passo"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-chave-passo">{{t "A ferramenta manda a chave em cada pedido, no cabeçalho Authorization: Bearer. Em Suas conexões, dá para cortar o acesso dela quando quiser."}}</span></span></p>
+{{template "keyform" .}}
+{{if .Tool.MaySignIn}}<details class="resend" data-login-alt><summary>{{t "Prefiro entrar com a senha do painel"}}</summary>
+{{if eq .Tool.Key "codex"}}<p class="muted">{{t "Sem chave: no terminal do seu computador, rode este comando. Se o navegador não abrir sozinho, rode depois codex mcp login whatsapp."}}</p>
+<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Comando"}}</span></div><pre data-copy><code>{{.Setup.CodexLoginCommand}}</code></pre></div>
+{{else}}<p class="muted">{{t "Sem chave: no terminal do seu computador, rode este comando. Depois, numa sessão nova do Claude Code, digite /mcp, escolha whatsapp e Authenticate."}}</p>
+<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{t "Comando"}}</span></div><pre data-copy><code>{{.Setup.LoginCommand}}</code></pre></div>
+{{end}}<p class="muted">{{t "Abre uma página deste servidor no navegador: escolha o que a ferramenta pode fazer, digite a senha do painel e aprove. Depois, siga para o último passo."}}</p>
+</details>{{end}}</li>{{end}}
+
+{{/* Makes a key for this tool without leaving the flow, with the fields
+and the handler of the "Criar uma chave" modal. Without the script the form
+posts to /conexoes, which shows the key. */}}
+{{define "keyform"}}<form class="stack" method="post" action="/conexoes/chaves" data-create-key data-placeholder="{{.Setup.Key}}" data-key-required>
+{{template "keyfields" (keyname .Tool)}}
+<div class="actions"><button class="btn" type="submit">{{t "Criar chave"}}</button></div>
+<p class="busy" data-key-note role="status" hidden></p>
+</form>
+<div class="secret" data-key-made hidden>
+<p class="secret__title">{{t "Chave criada"}}</p>
+<p class="muted">{{t "Ela já está no texto do próximo passo. Se quiser guardar uma cópia, guarde como uma senha: ela não aparece de novo."}}</p>
+<div class="snippet"><pre data-copy><code data-key-value></code></pre></div>
+</div>{{end}}
+
+{{/* A key's name and what it may do: the same fields in the "Criar uma
+chave" modal of /conexoes and in the connect flow's key step, whose name
+comes filled in with the tool's (the value passed in). */}}
+{{define "keyfields"}}<div><label class="field" for="chave-nome"><span class="field__label">{{t "Nome"}}</span><span class="field__hint">{{t "Para você reconhecer depois, como o nome da ferramenta."}}</span></label>
+<input id="chave-nome" type="text" name="name" maxlength="60" required autocomplete="off" spellcheck="false" value="{{.}}"></div>
+<div class="stack choices" role="group" aria-labelledby="chave-acesso" aria-describedby="chave-acesso-dica">
+<p class="field"><span class="field__label" id="chave-acesso">{{t "O que pode fazer"}}</span><span class="field__hint" id="chave-acesso-dica">{{t "Dá para mudar depois, em Suas conexões."}}</span></p>
+<label class="check"><input type="radio" name="access" value="full" checked><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
+<label class="check"><input type="radio" name="access" value="read"><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
+</div>{{end}}
+
+{{/* What the person does with the key in a snippet: replace it by hand, or
+nothing once the flow filled it in. */}}
+{{define "keyhint"}}<span data-key-pending>{{tf "Troque %s pela chave que você criou." .Setup.Key}}</span><span data-key-filled hidden>{{t "A sua chave já está no texto."}}</span>{{end}}
 
 {{define "waittool"}}<p class="busy" role="status" data-wait-tool="{{.Tool.Client}}" data-wait-known="{{.Known}}" data-wait-since="{{.Since}}" data-wait-who="{{t .Tool.Who}}"><span class="spinner" aria-hidden="true"></span>{{tf "Esta tela avisa quando %s se conectar." (t .Tool.Who)}}</p>
 <div class="actions waitactions"><button class="btn btn--ghost btn--small" type="button" data-wait-check>{{t "Checar de novo"}}</button>{{if .InSetup}}<form method="post" action="/instalacao/avancar"><input type="hidden" name="to" value="done"><button class="btn btn--ghost btn--small" type="submit">{{t "Pular e ir para o painel"}}</button></form>{{else}}<a class="btn btn--ghost btn--small" href="/">{{t "Voltar para o início"}}</a>{{end}}</div>
@@ -1286,13 +1325,7 @@ it may do, or refuses. */}}
 <form class="stack" method="post" action="/conexoes/chaves">
 {{if eq .ErrorIn "chave-dialog"}}<p class="alert" role="alert">{{.DialogError}}</p>{{end}}
 <p class="muted" style="margin:0">{{t "Para ferramentas que não fazem login, como o Claude Code, o Codex, o n8n ou um script. A chave aparece uma vez só, e se ninguém a usar em 24 horas ela deixa de valer."}}</p>
-<div><label class="field" for="chave-nome"><span class="field__label">{{t "Nome"}}</span><span class="field__hint">{{t "Para você reconhecer depois, como o nome da ferramenta."}}</span></label>
-<input id="chave-nome" type="text" name="name" maxlength="60" required autocomplete="off" spellcheck="false"></div>
-<div class="stack choices" role="group" aria-labelledby="chave-acesso" aria-describedby="chave-acesso-dica">
-<p class="field"><span class="field__label" id="chave-acesso">{{t "O que pode fazer"}}</span><span class="field__hint" id="chave-acesso-dica">{{t "Dá para mudar depois, em Suas conexões."}}</span></p>
-<label class="check"><input type="radio" name="access" value="full" checked><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
-<label class="check"><input type="radio" name="access" value="read"><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
-</div>
+{{template "keyfields" ""}}
 <div class="dialog__actions"><span class="actions actions--end"><a class="btn btn--quiet" href="#com-acesso">{{t "Cancelar"}}</a><button class="btn" type="submit">{{t "Criar chave"}}</button></span></div>
 </form>
 </div></div></div>
