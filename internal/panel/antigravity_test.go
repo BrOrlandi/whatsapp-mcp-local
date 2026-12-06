@@ -195,6 +195,17 @@ func TestAntigravityOlderConfig(t *testing.T) {
 			t.Errorf("%s still has WhatsApp", path)
 		}
 	}
+	// An old file whose "whatsapp" is someone else's is left alone.
+	writeFile(t, legacy, `{"mcpServers":{"whatsapp":{"serverUrl":"https://elsewhere.example.com/mcp"}}}`)
+	if err := p.addAntigravity(false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.removeAntigravity(); err != nil {
+		t.Fatal(err)
+	}
+	if readServers(t, legacy)[ServerName]["serverUrl"] != "https://elsewhere.example.com/mcp" {
+		t.Fatal("someone else's server in the old file was touched")
+	}
 	// Without any file, the new place is the one made.
 	home = antigravityHome(t)
 	if AntigravityConfigPath() != filepath.Join(home, ".gemini", "config", "mcp_config.json") {
@@ -210,6 +221,10 @@ func TestAntigravityInstalled(t *testing.T) {
 	p := &Panel{State: listState(t), Endpoint: func() string { return "http://127.0.0.1:47821/mcp" }}
 	if antigravityInstalled() || p.antigravityInfo().Found {
 		t.Fatal("found with only ~/.gemini")
+	}
+	page := renderTool(t, guides[4], p.setup(context.Background()), layout{Active: "conectar"})
+	if !strings.Contains(page, "https://antigravity.google/download") {
+		t.Fatal("no download link when it is not installed")
 	}
 	for _, dir := range []string{"antigravity", "antigravity-cli", "antigravity-ide"} {
 		path := filepath.Join(home, ".gemini", dir)

@@ -889,8 +889,8 @@ const (
 	codexClient  = "codex-mcp-client"
 	cursorClient = "cursor"
 	grokClient   = "grok"
-	// antigravityClient is how Antigravity's name starts: it connects as
-	// antigravity-client, from the app, the editor and agy alike.
+	// antigravityClient is how Antigravity's name starts: agy 1.5 connects
+	// as antigravity-client (the app and the editor, likely the same).
 	antigravityClient = "antigravity"
 )
 
@@ -936,7 +936,7 @@ func (p *Panel) addAntigravity(replace bool, key string) error {
 	if info := p.antigravityInfo(); info.Other != "" && !replace {
 		return errConflict{"Antigravity", info.Other}
 	}
-	return editAntigravity(func(servers map[string]any) {
+	return p.editAntigravity(func(servers map[string]any) {
 		for _, name := range legacyNames {
 			delete(servers, name)
 		}
@@ -951,7 +951,7 @@ func (p *Panel) removeAntigravity() error {
 	if _, err := os.Stat(AntigravityConfigPath()); err != nil {
 		return nil
 	}
-	return editAntigravity(func(servers map[string]any) {
+	return p.editAntigravity(func(servers map[string]any) {
 		delete(servers, ServerName)
 		for _, name := range legacyNames {
 			delete(servers, name)
@@ -962,16 +962,26 @@ func (p *Panel) removeAntigravity() error {
 // editAntigravity rewrites Antigravity's configuration through f, and the
 // file older versions kept in ~/.gemini/antigravity too, when it is a file
 // of its own: since 2.0 that one is a link to the new one, or gone. A link
-// is followed, so the file it points at changes and the link stays.
-func editAntigravity(f func(servers map[string]any)) error {
+// is followed, so the file it points at changes and the link stays. The old
+// file is left alone when its "whatsapp" is someone else's.
+func (p *Panel) editAntigravity(f func(servers map[string]any)) error {
 	done := map[string]bool{}
 	for i, path := range []string{AntigravityConfigPath(), antigravityLegacyConfigPath()} {
 		real := realConfigPath(path)
 		if done[real] {
 			continue
 		}
-		if _, err := os.Stat(real); err != nil && i > 0 {
-			continue // the old file, when there is none, is not made
+		if i > 0 {
+			cfg, err := readJSONConfig(real)
+			if err != nil {
+				continue // the old file, when there is none, is not made
+			}
+			servers, _ := cfg["mcpServers"].(map[string]any)
+			if entry, ok := servers[ServerName].(map[string]any); ok {
+				if where := describeEntry(entry); where != p.endpoint() && !isLocalMCP(where) {
+					continue
+				}
+			}
 		}
 		done[real] = true
 		if err := editServers(real, "Antigravity", f); err != nil {
