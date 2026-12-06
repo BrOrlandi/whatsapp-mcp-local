@@ -368,10 +368,12 @@ type accessCard struct {
 	Available bool
 	On        bool
 	Bare      []Connection
+	// Token is the old token set: the tools that send it still get in.
+	Token bool
 }
 
 func (p *Panel) accessCard(ctx context.Context, set setup) accessCard {
-	c := accessCard{Available: p.PublicURL == "", On: p.AskNewTools(ctx)}
+	c := accessCard{Available: p.PublicURL == "", On: p.AskNewTools(ctx), Token: p.Token != ""}
 	for _, conn := range p.connections(ctx, set) {
 		if conn.Credential == "" {
 			c.Bare = append(c.Bare, conn)

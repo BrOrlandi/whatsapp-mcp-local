@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localasr"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localkey"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/public"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/state"
@@ -189,5 +190,32 @@ func TestCursorIsGrokBuild(t *testing.T) {
 	}
 	if !strings.Contains(string(toolmark("cursor")), "M9.27 15.29") {
 		t.Fatal("not Grok's mark")
+	}
+}
+
+// With the old token set, the access card says that the tools sending it
+// still get in while "Pedir permissão" is on; without it, it says nothing.
+func TestAccessCardSaysTheTokenStillWorks(t *testing.T) {
+	render := func(token bool) string {
+		var b strings.Builder
+		err := parseTemplates().ExecuteTemplate(&b, "configuracoes", struct {
+			layout
+			Setup       setup
+			Port        int
+			PortChanged bool
+			Local       localasr.Status
+			ASR         transcriptionView
+			Total       int
+			Corrected   int
+			Access      accessCard
+		}{layout: layout{Title: "Configurações", Active: "configuracoes"}, Access: accessCard{Available: true, On: true, Token: token}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	const line = "As ferramentas que usam o token deste computador continuam entrando."
+	if !strings.Contains(render(true), line) || strings.Contains(render(false), line) {
+		t.Fatal("the card does not say, with the token only, that it still gets in")
 	}
 }

@@ -1294,5 +1294,6 @@
  "Sem acesso até você permitir": "No access until you allow it",
  "Feche o Claude Desktop por completo e tente de novo.": "Quit Claude Desktop completely and try again.",
  "Esta ferramenta não tem chave própria. Com Pedir permissão ligado, ela só volta a usar o WhatsApp depois que você permitir, ou com uma chave.": "This tool has no key of its own. With Ask before new tools connect on, it only uses WhatsApp again after you allow it, or with a key.",
- "Ferramentas sem uma chave própria. Com Pedir permissão ligado, elas só usam o WhatsApp depois que você permitir, ou com uma chave, que você dá em Gerenciar.": "Tools without a key of their own. With Ask before new tools connect on, they only use WhatsApp after you allow them, or with a key, which you give in Manage."
+ "Ferramentas sem uma chave própria. Com Pedir permissão ligado, elas só usam o WhatsApp depois que você permitir, ou com uma chave, que você dá em Gerenciar.": "Tools without a key of their own. With Ask before new tools connect on, they only use WhatsApp after you allow them, or with a key, which you give in Manage.",
+ "As ferramentas que usam o token deste computador continuam entrando.": "Tools that use this computer's token still get in."
 }

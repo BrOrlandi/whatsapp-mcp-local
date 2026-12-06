@@ -24,6 +24,10 @@ lista do fim: lá, a regra vale, e o código é que muda.
 - **A boa notícia é dita.** Depois de uma verificação que não encontra nada, a
   tela diz que está tudo bem; um espaço vazio não é estado. Exemplo: "Você já
   tem a versão mais recente.", na `update-status--ok` do card de versão.
+- **Uma opção com exceção diz a exceção ali mesmo.** Quem lê o estado não
+  pode ser enganado por ele. Exemplo: com "Pedir permissão para novas
+  ferramentas" ligado e o token antigo configurado, o card de acesso diz "As
+  ferramentas que usam o token deste computador continuam entrando."
 - **pt-BR é a língua de origem.** O texto em português é a chave, e todo texto
   tem tradução em `es.json` e `en.json`; chave que o código não usa mais sai do
   catálogo. O `go test ./internal/i18n` cobra as três coisas. Como funciona:
