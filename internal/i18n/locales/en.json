@@ -1320,5 +1320,19 @@
  "Depois, quando o Grok Build se conectar, abre uma página deste servidor que pede a senha do painel. Se essa página não abrir, volte e escolha Com uma chave.": "Then, when Grok Build connects, a page of this server opens asking for the panel's password. If that page does not open, go back and choose With a key.",
  "Depois, quando o Antigravity se conectar, abre uma página deste servidor que pede a senha do painel; se ele pedir um código depois de você aprovar, copie o do navegador e cole nele. Se essa página não abrir, volte e escolha Com uma chave.": "Then, when Antigravity connects, a page of this server opens asking for the panel's password; if it asks for a code after you approve, copy the one in the browser and paste it there. If that page does not open, go back and choose With a key.",
  "Copie o texto abaixo e mande no chat dela. Quando ela se conectar, abre uma página deste servidor que pede a senha do painel. Se essa página não abrir, a ferramenta não faz login: volte e escolha Com uma chave.": "Copy the text below and send it in its chat. When it connects, a page of this server opens asking for the panel's password. If that page does not open, the tool does not sign in: go back and choose With a key.",
- "Se ela pedir só o endereço do servidor, cole este:": "If it asks only for the server's address, paste this one:"
+ "Se ela pedir só o endereço do servidor, cole este:": "If it asks only for the server's address, paste this one:",
+ "Conte o que você gostaria que o WhatsApp MCP fizesse e para que você usaria:": "Tell us what you would like WhatsApp MCP to do and what you would use it for:",
+ "Escreva aqui a sua opinião, o que funcionou bem e o que pode melhorar:": "Write your thoughts here, what worked well and what could be better:",
+ "Modo: %s": "Mode: %s",
+ "Sistema: %s (%s)": "System: %s (%s)",
+ "Versão: %s": "Version: %s",
+ "WhatsApp MCP %s: feedback": "WhatsApp MCP %s: feedback",
+ "WhatsApp MCP %s: pedido de funcionalidade": "WhatsApp MCP %s: feature request",
+ "computador": "computer",
+ "servidor": "server",
+ "Conte o que achou do WhatsApp MCP ou peça algo que ele ainda não faz. Os botões abrem um e-mail já endereçado, com a versão do app.": "Tell us what you think of WhatsApp MCP or ask for something it doesn't do yet. The buttons open an e-mail that is already addressed, with the app's version.",
+ "Enviar feedback": "Send feedback",
+ "Feedback e sugestões": "Feedback and suggestions",
+ "Pedir uma funcionalidade": "Request a feature",
+ "Os botões abrem o seu programa de e-mail; o endereço abre o Gmail no navegador. Além do que você escrever, o e-mail leva só a versão do app, o sistema e se ele roda num computador ou num servidor.": "The buttons open your e-mail program; the address opens Gmail in the browser. Besides what you write, the e-mail carries only the app's version, the system and whether it runs on a computer or a server."
 }

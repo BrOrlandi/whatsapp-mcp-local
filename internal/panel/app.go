@@ -173,13 +173,55 @@ func (p *Panel) apiOpen(r *http.Request) (any, error) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	u, err := url.Parse(body.URL)
-	// Besides the web, the support address, which the logs dialog links
-	// to: the window does not open a mail program by itself.
-	mail := err == nil && u.Scheme == "mailto" && brand.SupportEmail != "" && strings.EqualFold(strings.SplitN(u.Opaque, "?", 2)[0], brand.SupportEmail)
-	if !mail && (err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "") {
+	if !mailAllowed(u, err) && (err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || !gmailComposeAllowed(u)) {
 		return nil, userError{i18n.T("endereço inválido")}
 	}
 	return map[string]bool{"ok": true}, p.Host.OpenURL(u.String())
+}
+
+// mailAllowed tells whether a mailto: link may be opened: besides the web,
+// only the project's own addresses (the logs dialog's and the feedback
+// card's), since the window does not open a mail program by itself.
+func mailAllowed(u *url.URL, err error) bool {
+	if err != nil || u.Scheme != "mailto" {
+		return false
+	}
+	return projectAddress(strings.SplitN(u.Opaque, "?", 2)[0])
+}
+
+// gmailComposeAllowed tells whether a web link may be opened as far as
+// Gmail's compose page goes: the feedback card's address links to it, filled
+// in, and only a compose to the project's own addresses goes through. Every
+// other web page is not its business (true).
+func gmailComposeAllowed(u *url.URL) bool {
+	if !strings.EqualFold(u.Host, "mail.google.com") {
+		return true
+	}
+	q := u.Query()
+	if q.Get("view") != "cm" && len(q["to"]) == 0 {
+		return true
+	}
+	if u.Scheme != "https" || u.Path != "/mail/" || len(q["to"]) != 1 {
+		return false
+	}
+	for k := range q {
+		switch k {
+		case "view", "fs", "to", "su", "body":
+		default:
+			return false
+		}
+	}
+	return projectAddress(q.Get("to"))
+}
+
+// projectAddress tells whether to is one of the project's own addresses.
+func projectAddress(to string) bool {
+	for _, address := range []string{brand.SupportEmail, brand.FeedbackEmail} {
+		if address != "" && strings.EqualFold(to, address) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Panel) quit(w http.ResponseWriter, r *http.Request) {

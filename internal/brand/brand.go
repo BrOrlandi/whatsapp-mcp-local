@@ -50,6 +50,10 @@ const (
 	// para suporte (SupportURL above is the donation link, not this). Empty,
 	// the logs dialog offers only the download, with no address to send to.
 	SupportEmail = "contato@whatsappmcp.com.br"
+	// FeedbackEmail is where Configurações › Feedback e sugestões sends an
+	// opinion or a feature request, as an e-mail the person writes. Empty,
+	// the card is not shown.
+	FeedbackEmail = "suporte@whatsappmcp.com.br"
 	// SiteURL is the project's landing page. The apps link to it, never to
 	// GitHub, for anything a person reads: when the repository changes name,
 	// only the site's redirects change.

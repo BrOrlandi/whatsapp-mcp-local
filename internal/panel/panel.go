@@ -489,6 +489,9 @@ type layout struct {
 	// SupportEmail is where the logs go (brand.SupportEmail); empty, the
 	// logs dialog offers only the download.
 	SupportEmail string
+	// FeedbackEmail is where the feedback card's e-mails go
+	// (brand.FeedbackEmail); empty, the card is not shown.
+	FeedbackEmail string
 	// NumberChanged is set after another number was paired and the previous
 	// number's conversations were deleted, until the person has seen it.
 	NumberChanged bool
@@ -629,6 +632,7 @@ func (p *Panel) layout(r *http.Request, title, active string, s snapshot) layout
 		l.DialogError, l.ErrorIn, l.Error = l.Error, in, ""
 	}
 	l.SupportEmail = brand.SupportEmail
+	l.FeedbackEmail = brand.FeedbackEmail
 	l.Here = r.URL.Path
 	l.NumberChanged = p.History != nil && p.History.Cleared(r.Context())
 	if s.Sync.State != "" {
@@ -1794,6 +1798,8 @@ func funcs() template.FuncMap {
 		"changelogURL":  func() string { return brand.ChangelogURL },
 		"version":       func() string { return strings.TrimPrefix(mcp.Version, "v") },
 		"serverName":    func() string { return ServerName },
+		"feedbackMail":  feedbackMail,
+		"gmailCompose":  gmailCompose,
 		// keyname is the name a key made in the connect flow starts with: the
 		// tool's, or none for "Outra ferramenta", which the person names.
 		"keyname": func(g guide) string {
@@ -1841,6 +1847,58 @@ func funcs() template.FuncMap {
 
 // translate is s in the person's language. The catalogues are the project's
 // own text, so their markup is trusted, as the Portuguese in the templates is.
+// feedbackText is the subject and the body of a feedback e-mail, in the
+// person's language: a short prompt, then the version, the system and the
+// mode, and nothing else about them. kind is "feature" for a feature
+// request, anything else for feedback.
+func feedbackText(kind string, server bool) (subject, body string) {
+	v := strings.TrimPrefix(mcp.Version, "v")
+	if v == "" {
+		v = "dev"
+	}
+	subject = i18n.Tf("WhatsApp MCP %s: feedback", v)
+	prompt := i18n.T("Escreva aqui a sua opinião, o que funcionou bem e o que pode melhorar:")
+	if kind == "feature" {
+		subject = i18n.Tf("WhatsApp MCP %s: pedido de funcionalidade", v)
+		prompt = i18n.T("Conte o que você gostaria que o WhatsApp MCP fizesse e para que você usaria:")
+	}
+	system := map[string]string{"darwin": "macOS", "windows": "Windows", "linux": "Linux"}[runtime.GOOS]
+	if system == "" {
+		system = runtime.GOOS
+	}
+	mode := i18n.T("computador")
+	if server {
+		mode = i18n.T("servidor")
+	}
+	body = prompt + "\r\n\r\n\r\n\r\n---\r\n" +
+		i18n.Tf("Versão: %s", v) + "\r\n" +
+		i18n.Tf("Sistema: %s (%s)", system, runtime.GOARCH) + "\r\n" +
+		i18n.Tf("Modo: %s", mode) + "\r\n"
+	return subject, body
+}
+
+// queryEscape escapes s for a link's query with spaces as %20: a "+" shows
+// as a "+" in a mail program (RFC 6068 wants %20 there).
+func queryEscape(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
+
+// feedbackMail is the mailto: link of the feedback card's buttons: to
+// address, with feedbackText's subject and body.
+func feedbackMail(address, kind string, server bool) template.URL {
+	subject, body := feedbackText(kind, server)
+	return template.URL("mailto:" + address + "?subject=" + queryEscape(subject) + "&body=" + queryEscape(body))
+}
+
+// gmailCompose is Gmail's compose page on the web, filled in like the
+// feedback button's e-mail: for whoever has no mail program, the address in
+// the feedback card links to it.
+func gmailCompose(address string, server bool) template.URL {
+	subject, body := feedbackText("feedback", server)
+	return template.URL(gmailComposeURL + "?view=cm&fs=1&to=" + queryEscape(address) + "&su=" + queryEscape(subject) + "&body=" + queryEscape(body))
+}
+
+// gmailComposeURL is the page gmailCompose links to.
+const gmailComposeURL = "https://mail.google.com/mail/"
+
 func translate(s string) template.HTML { return template.HTML(i18n.T(s)) }
 
 // translatef is translate of a format, with the values filled in escaped.

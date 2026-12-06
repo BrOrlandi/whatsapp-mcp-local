@@ -71,6 +71,13 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   ler o voto. Marque *Alguém votar numa enquete* ao adicionar ou editar o
   webhook (ou `--events poll_vote` no terminal); quem não marcar não recebe
   nada novo. Obrigado, @marcus-06 (#17).
+- **Feedback e sugestões.** Um card novo em Configurações abre um e-mail
+  para suporte@whatsappmcp.com.br, já com o assunto, para contar o que você
+  achou do app (*Enviar feedback*) ou pedir algo que ele ainda não faz
+  (*Pedir uma funcionalidade*). O endereço também aparece no card, com
+  *Copiar*, e um clique nele abre o e-mail já preenchido no Gmail, para quem
+  não usa um programa de e-mail. O e-mail leva, além do que você escrever, só
+  a versão do app, o sistema e se ele roda num computador ou num servidor.
 
 ### Mudado
 
