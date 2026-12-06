@@ -45,7 +45,7 @@ segredo está nele, e ele vale pouco e para uma coisa só.
 
 - **Erros**, sempre como `{"error": "…"}`, no endereço público e no local: 401
   sem credencial ou com uma errada; 403 para uma conexão que não pode enviar
-  (*Só ler*, ou sem a ferramenta `send_media_message`); 413 acima de 100 MiB;
+  (*Só leitura*, ou sem a ferramenta `send_media_message`); 413 acima de 100 MiB;
   429 com a cota cheia; 400 vazio ou interrompido.
 
 ### `POST /mcp/files/<endereço>`
@@ -107,7 +107,7 @@ comando que sobe o arquivo.
 | Ameaça | O que impede |
 |---|---|
 | Alguém sem credencial sobe arquivos (enche o disco, planta conteúdo) | `/mcp/files` pede a credencial do MCP; o corpo só é lido depois dela; endereços de uso único são aleatórios (192 bits), curtos e de uma vez |
-| Uma conexão *Só ler* envia mídia subindo um arquivo | Subir exige poder usar `send_media_message`; o envio passa pela mesma regra |
+| Uma conexão *Só leitura* envia mídia subindo um arquivo | Subir exige poder usar `send_media_message`; o envio passa pela mesma regra |
 | Uma conexão envia o arquivo de outra | Cada arquivo pertence a uma chave ou a um login (o id da conexão, que sobrevive à renovação do token); a referência de outra é respondida como inexistente, sem dizer que existe |
 | Adivinhar uma referência | 128 bits aleatórios; e não adiantaria sem ser a conexão dona |
 | Caminho no nome ou na referência (`../`, `/etc/passwd`) | A referência só é procurada numa tabela, e só se for 32 dígitos hex; o nome perde as pastas e fica só com letras, números, `.`, `-` e `_` no disco; cada arquivo nasce numa pasta nova com nome aleatório, criado com `O_EXCL` |

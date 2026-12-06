@@ -56,9 +56,9 @@ func apikeyCmd(cfg config, args []string) error {
 			return nil
 		}
 		for _, k := range keys {
-			access := i18n.T("tudo")
+			access := i18n.T("completo")
 			if k.ReadOnly {
-				access = i18n.T("só ler")
+				access = i18n.T("só leitura")
 			}
 			used := i18n.T("ainda não usada")
 			switch {

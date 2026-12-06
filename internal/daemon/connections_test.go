@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -9,11 +10,13 @@ import (
 	"testing"
 )
 
-// The panel in server mode, seen from outside: the Conexões page makes a
-// key, shows it once, lists it and cuts it off; the pages give the public
-// address, never this computer's.
+// The panel in server mode, seen from outside: /conexoes makes a key and
+// shows it once; Suas conexões, on the first page, lists it and each login,
+// with what it may do and which tool used it, renames it, changes its level
+// and cuts it; the pages give the public address, never this computer's.
 func TestTheConnectionsPage(t *testing.T) {
 	d := startServerMode(t, true)
+	_ = d.primary.st.SetSetting(context.Background(), "setup_step", "done")
 	h := d.PublicHandler()
 	cookie := signedIn(t, h)
 	page := func(method, path, body string) *http.Response {
@@ -38,40 +41,62 @@ func TestTheConnectionsPage(t *testing.T) {
 	if body := read(r); r.StatusCode != 200 || !strings.Contains(body, publicURL+"/mcp") {
 		t.Fatalf("the page: %d", r.StatusCode)
 	}
-	r = page("POST", "/conexoes/chaves", url.Values{"name": {"Notebook"}, "read_only": {"1"}}.Encode())
+	r = page("POST", "/conexoes/chaves", url.Values{"name": {"Notebook"}, "access": {"read"}}.Encode())
 	body := read(r)
 	key := regexp.MustCompile(`wamcp_key_[A-Za-z0-9_-]{43}`).FindString(body)
 	if r.StatusCode != 200 || key == "" || r.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("making a key: %d", r.StatusCode)
 	}
-	// It works, and the list shows it but never again the key.
-	if rec := serveAgent(h, outsideRequest("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{"Authorization": "Bearer " + key})); rec.Code != 200 {
-		t.Fatalf("the new key: %d", rec.Code)
+	// It works, and the list shows it, with its level and the tool that
+	// used it, but never again the key.
+	mcpCall := func(credential, body string) int {
+		return serveAgent(h, outsideRequest("POST", "/mcp", body, map[string]string{"Authorization": "Bearer " + credential})).Code
 	}
-	list := read(page("GET", "/conexoes", ""))
-	if !strings.Contains(list, "Notebook") || strings.Contains(list, key) {
-		t.Fatal("the list does not show the key's name, or shows the key")
+	if code := mcpCall(key, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"n8n","version":"1"}}}`); code != 200 {
+		t.Fatalf("the new key: %d", code)
 	}
-	id := regexp.MustCompile(`name="id" value="(k_[0-9a-f]+)"`).FindStringSubmatch(list)
+	list := read(page("GET", "/", ""))
+	if !strings.Contains(list, "Notebook") || strings.Contains(list, key) || !strings.Contains(list, "Só leitura") || !strings.Contains(list, "pelo n8n") {
+		t.Fatal("the list does not show the key, its level and its tool, or shows the key")
+	}
+	id := regexp.MustCompile(`name="client" value="key:(k_[0-9a-f]+)"`).FindStringSubmatch(list)
 	if id == nil {
-		t.Fatal("no key to revoke in the list")
+		t.Fatal("no key in the list")
 	}
-	if r := page("POST", "/conexoes/revogar", url.Values{"kind": {"key"}, "id": {id[1]}}.Encode()); r.StatusCode != http.StatusSeeOther {
-		t.Fatalf("revoking: %d", r.StatusCode)
+	// Renamed and made Completo in its dialog, from the next request.
+	if r := page("POST", "/conexoes/salvar", url.Values{"client": {"key:" + id[1]}, "name": {"Automação"}, "access": {"full"}}.Encode()); r.StatusCode != http.StatusSeeOther || strings.Contains(r.Header.Get("Location"), "erro") {
+		t.Fatalf("saving: %d %s", r.StatusCode, r.Header.Get("Location"))
 	}
-	if rec := serveAgent(h, outsideRequest("POST", "/mcp", "{}", map[string]string{"Authorization": "Bearer " + key})); rec.Code != 401 {
-		t.Fatalf("a revoked key: %d", rec.Code)
+	list = read(page("GET", "/", ""))
+	if !strings.Contains(list, "Automação") || strings.Contains(list, ">Notebook<") {
+		t.Fatal("the key was not renamed")
+	}
+	keys, _ := d.primary.st.APIKeys(context.Background())
+	if len(keys) != 1 || keys[0].ReadOnly || keys[0].Name != "Notebook" {
+		t.Fatalf("the key's level, or its stored name: %+v", keys)
+	}
+	if r := page("POST", "/conexoes/remover", url.Values{"client": {"key:" + id[1]}}.Encode()); r.StatusCode != http.StatusSeeOther {
+		t.Fatalf("cutting: %d", r.StatusCode)
+	}
+	if code := mcpCall(key, "{}"); code != 401 {
+		t.Fatalf("a cut key: %d", code)
+	}
+	if list = read(page("GET", "/", "")); strings.Contains(list, "Automação") {
+		t.Fatal("a cut key is still listed")
 	}
 	// A login shows up there too, and is cut off the same way.
 	token := accessToken(t, h, "full")
-	list = read(page("GET", "/conexoes", ""))
-	login := regexp.MustCompile(`name="kind" value="login"><input type="hidden" name="id" value="(c_[0-9a-f]+)"`).FindStringSubmatch(list)
+	list = read(page("GET", "/", ""))
+	login := regexp.MustCompile(`name="client" value="login:(c_[0-9a-f]+)"`).FindStringSubmatch(list)
 	if login == nil || !strings.Contains(list, "Test client") {
 		t.Fatal("the login is not listed")
 	}
-	page("POST", "/conexoes/revogar", url.Values{"kind": {"login"}, "id": {login[1]}}.Encode())
-	if rec := serveAgent(h, outsideRequest("POST", "/mcp", "{}", map[string]string{"Authorization": "Bearer " + token})); rec.Code != 401 {
-		t.Fatalf("a revoked login: %d", rec.Code)
+	page("POST", "/conexoes/remover", url.Values{"client": {"login:" + login[1]}}.Encode())
+	if code := mcpCall(token, "{}"); code != 401 {
+		t.Fatalf("a cut login: %d", code)
+	}
+	if list = read(page("GET", "/", "")); strings.Contains(list, "Test client") {
+		t.Fatal("a cut login is still listed")
 	}
 
 	// Seen from outside, the pages give the public address and the two

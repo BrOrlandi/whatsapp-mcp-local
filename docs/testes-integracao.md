@@ -143,7 +143,7 @@ Ela monta a imagem a partir deste código (ou usa a que `WMCP_SERVER_IMAGE`
 nomear, como `ghcr.io/brorlandi/whatsapp-mcp-local:1.9.0`), sobe o
 `compose.yml` com a escuta pública no loopback, como para um proxy que já
 existe, e passa pelo que uma pessoa e uma ferramenta fazem pelo endereço
-público: a senha errada e a certa, uma chave criada em *Conexões*, uma chamada
+público: a senha errada e a certa, uma chave criada no painel, uma chamada
 de ferramenta com ela, o login OAuth com PKCE (só leitura, e um envio
 recusado) e a chave valendo depois de `docker compose down` e `up`. No fim,
 apaga o volume.

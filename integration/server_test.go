@@ -438,6 +438,43 @@ func TestServerMode(t *testing.T) {
 		}
 	})
 
+	t.Run("a key's level changed and cut in Suas conexões", func(t *testing.T) {
+		form := map[string]string{"Origin": srvOrigin, "Sec-Fetch-Site": "same-origin", "Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"}
+		_, body := s.do("POST", "/conexoes/chaves", url.Values{"name": {"nivel"}, "access": {"read"}}.Encode(), form)
+		other := regexp.MustCompile(`wamcp_key_[A-Za-z0-9_-]{43}`).FindString(body)
+		var listed struct {
+			Keys []struct{ ID, Name string } `json:"keys"`
+		}
+		out := srvRun(t, s.dir, nil, "docker", "compose", "exec", "-T", "whatsapp-mcp", "whatsapp-mcp", "apikey", "list", "--json")
+		_ = json.Unmarshal([]byte(out), &listed)
+		id := ""
+		for _, k := range listed.Keys {
+			if k.Name == "nivel" {
+				id = k.ID
+			}
+		}
+		if other == "" || id == "" {
+			t.Fatalf("the key: %v, id %q (%s)", other != "", id, out)
+		}
+		refused := func() bool {
+			b, _ := json.Marshal(s.tool(other, "send_text_message"))
+			return strings.Contains(string(b), "not allowed for this connection")
+		}
+		if !refused() {
+			t.Fatal("a Só leitura key sends")
+		}
+		if resp, _ := s.do("POST", "/conexoes/salvar", url.Values{"client": {"key:" + id}, "name": {"Nível"}, "access": {"full"}}.Encode(), form); resp.StatusCode != http.StatusSeeOther || strings.Contains(resp.Header.Get("Location"), "erro") {
+			t.Fatalf("saving: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+		}
+		if refused() {
+			t.Fatal("a key made Completo is still refused, without reconnecting")
+		}
+		s.do("POST", "/conexoes/remover", url.Values{"client": {"key:" + id}}.Encode(), form)
+		if resp, _ := s.do("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{"Authorization": "Bearer " + other, "Content-Type": "application/json"}); resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("a cut key: %d", resp.StatusCode)
+		}
+	})
+
 	t.Run("the data survives a restart", func(t *testing.T) {
 		srvRun(t, s.dir, nil, "docker", "compose", "down")
 		s.up()

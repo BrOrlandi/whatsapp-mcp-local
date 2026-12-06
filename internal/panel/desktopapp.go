@@ -23,13 +23,13 @@ var errDesktopStillOpen = errors.New("Claude Desktop did not close")
 // and opens it again. reopened says the app was (re)opened by the panel;
 // when it could not be closed, the server is written anyway and watched, so
 // it is written again once the person closes the app.
-func (p *Panel) addDesktopReopening(ctx context.Context, replace bool) (reopened bool, err error) {
+func (p *Panel) addDesktopReopening(ctx context.Context, replace bool, key string) (reopened bool, err error) {
 	// A question for the person comes before closing anything.
 	if info := p.desktopInfo(); info.Other != "" && !replace {
 		return false, errConflict{"Claude Desktop", info.Other}
 	}
 	if !desktopControl {
-		return false, p.addClaudeDesktop(replace)
+		return false, p.addClaudeDesktop(replace, key)
 	}
 	// Nor is Claude closed for a file that cannot be written.
 	if err := desktopConfigsReadable(); err != nil {
@@ -39,23 +39,23 @@ func (p *Panel) addDesktopReopening(ctx context.Context, replace bool) (reopened
 	if desktopRunning() {
 		if err := quitDesktop(ctx); err != nil {
 			slog.Warn("could not close Claude Desktop", "error", err)
-			if err := p.addClaudeDesktop(replace); err != nil {
+			if err := p.addClaudeDesktop(replace, key); err != nil {
 				return false, err
 			}
-			p.watchDesktop()
+			p.watchDesktop(key)
 			return false, nil
 		}
 	}
-	if err := p.addClaudeDesktop(replace); err != nil {
+	if err := p.addClaudeDesktop(replace, key); err != nil {
 		_ = openDesktop(target)
 		return false, err
 	}
 	if err := openDesktop(target); err != nil {
 		slog.Warn("could not open Claude Desktop", "error", err)
-		p.watchDesktop()
+		p.watchDesktop(key)
 		return false, nil
 	}
-	p.watchDesktop()
+	p.watchDesktop(key)
 	return true, nil
 }
 
@@ -64,7 +64,7 @@ var desktopWatching atomic.Bool
 // watchDesktop writes the server again whenever Claude Desktop closes without
 // it in the file, for a quarter of an hour: closing is when the next start
 // will read the file, and an app left open may have written it away.
-func (p *Panel) watchDesktop() {
+func (p *Panel) watchDesktop(key string) {
 	if !desktopControl || !desktopWatching.CompareAndSwap(false, true) {
 		return
 	}
@@ -77,7 +77,7 @@ func (p *Panel) watchDesktop() {
 			now := desktopRunning()
 			if was && !now {
 				if info := p.desktopInfo(); !info.Configured && info.Other == "" {
-					if err := p.addClaudeDesktop(false); err != nil {
+					if err := p.addClaudeDesktop(false, key); err != nil {
 						slog.Warn("could not write Claude Desktop's configuration again", "error", err)
 					} else {
 						slog.Info("Claude Desktop had dropped the WhatsApp server; written again after it closed")

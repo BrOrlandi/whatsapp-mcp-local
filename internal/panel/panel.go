@@ -40,6 +40,7 @@ import (
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/i18n"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/index"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localasr"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localkey"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/mcp"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/public"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/state"
@@ -239,6 +240,8 @@ func (p *Panel) Register(mux httpserver.Mux) {
 	}
 	mux.HandleFunc("POST /conexoes/remover", p.form(p.removeConnection))
 	mux.HandleFunc("POST /conexoes/renomear", p.form(p.renameConnection))
+	mux.HandleFunc("POST /conexoes/salvar", p.form(p.saveConnection))
+	mux.HandleFunc("POST /conexoes/chave-propria", p.ownKey)
 
 	mux.HandleFunc("GET /api/status", p.api(p.apiStatus))
 	mux.HandleFunc("GET /api/state", p.api(p.apiState))
@@ -1454,41 +1457,6 @@ func (p *Panel) renameConnection(r *http.Request) (string, error) {
 	return "/", p.State.SetSetting(r.Context(), clientLabel+name, label)
 }
 
-func (p *Panel) removeConnection(r *http.Request) (string, error) {
-	key := r.FormValue("client")
-	var err error
-	switch {
-	case key == "claude-desktop":
-		err = p.removeClaudeDesktop()
-		_ = p.State.ForgetClient(r.Context(), "claude-ai")
-	case key == "claude-code":
-		err = p.removeClaudeCode(r.Context())
-		_ = p.State.ForgetClient(r.Context(), "claude-code")
-	case key == "codex" || key == "cursor":
-		prefix := codexClient
-		if key == "codex" {
-			err = p.removeCodex(r.Context())
-		} else {
-			err, prefix = p.removeCursor(), cursorClient
-		}
-		if seen, e := p.State.Clients(r.Context()); e == nil {
-			for _, c := range seen {
-				if strings.HasPrefix(c.Name, prefix) {
-					_ = p.State.ForgetClient(r.Context(), c.Name)
-				}
-			}
-		}
-	case strings.HasPrefix(key, "client:"):
-		name := strings.TrimPrefix(key, "client:")
-		err = p.State.ForgetClient(r.Context(), name)
-		_ = p.State.SetSetting(r.Context(), clientLabel+name, "")
-	}
-	if err != nil {
-		return "/", err
-	}
-	return "/", nil
-}
-
 // ---- API ----
 
 func (p *Panel) apiState(r *http.Request) (any, error) {
@@ -1648,23 +1616,28 @@ func (p *Panel) apiLogout(r *http.Request) (any, error) {
 
 func (p *Panel) apiAddClient(r *http.Request) (any, error) {
 	var body struct {
-		Replace bool `json:"replace"`
+		Replace bool   `json:"replace"`
+		Access  string `json:"access"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	var err error
-	reopened := false
-	switch r.PathValue("client") {
-	case "claude-code":
-		err = p.addClaudeCode(r.Context(), body.Replace)
-	case "claude-desktop":
-		reopened, err = p.addDesktopReopening(r.Context(), body.Replace)
-	case "codex":
-		err = p.addCodex(r.Context(), body.Replace)
-	case "cursor":
-		err = p.addCursor(body.Replace)
-	default:
+	tool := r.PathValue("client")
+	if toolTitle(tool) == "" {
 		return nil, userError{i18n.T("cliente desconhecido")}
 	}
+	// Without a choice (the port's "Atualizar agora"), the tool keeps the
+	// access it had.
+	readOnly := body.Access == "read"
+	if body.Access == "" {
+		if keys, err := p.State.LocalKeys(r.Context()); err == nil {
+			for _, k := range keys {
+				if k.Tool == tool {
+					readOnly = k.ReadOnly
+					break
+				}
+			}
+		}
+	}
+	reopened, err := p.configureTool(r.Context(), tool, readOnly, body.Replace, true)
 	var conflict errConflict
 	if errors.As(err, &conflict) {
 		// Not a failure: a question for the person, which the page asks.
@@ -1674,11 +1647,57 @@ func (p *Panel) apiAddClient(r *http.Request) (any, error) {
 		return nil, err
 	}
 	// Read back what was written: the page says it is in only when it is.
-	where, ok := p.configuredIn(r.Context(), r.PathValue("client"))
+	where, ok := p.configuredIn(r.Context(), tool)
 	if !ok {
 		return nil, userError{i18n.T("a configuração foi gravada, mas ao ler de novo o WhatsApp não aparece nela; tente de novo ou configure à mão")}
 	}
 	return map[string]any{"ok": true, "where": where, "reopened": reopened}, nil
+}
+
+// toolTitle is the name of a tool the panel configures, or "".
+func toolTitle(tool string) string {
+	return map[string]string{"claude-desktop": "Claude Desktop", "claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor"}[tool]
+}
+
+// configureTool writes this WhatsApp into a tool's configuration with a key
+// of its own, made now with the access chosen: the key before, if any, is
+// cut, and the tool's uses without a key leave the list, since the tool
+// comes back with the key once restarted. reopen lets Claude Desktop be
+// closed and opened again by the panel.
+func (p *Panel) configureTool(ctx context.Context, tool string, readOnly, replace, reopen bool) (bool, error) {
+	key, k, err := localkey.Create(ctx, p.State, toolTitle(tool), tool, readOnly, time.Now())
+	if err != nil {
+		return false, err
+	}
+	reopened := false
+	switch tool {
+	case "claude-code":
+		err = p.addClaudeCode(ctx, replace, key)
+	case "claude-desktop":
+		if reopen {
+			reopened, err = p.addDesktopReopening(ctx, replace, key)
+		} else {
+			err = p.addClaudeDesktop(replace, key)
+		}
+	case "codex":
+		err = p.addCodex(ctx, replace, key)
+	case "cursor":
+		err = p.addCursor(replace, key)
+	}
+	if err != nil {
+		_ = p.State.RevokeLocalKey(ctx, k.ID, time.Now())
+		return false, err
+	}
+	if keys, e := p.State.LocalKeys(ctx); e == nil {
+		for _, old := range keys {
+			if old.Tool == tool && old.ID != k.ID {
+				_ = p.State.RevokeLocalKey(ctx, old.ID, time.Now())
+				_ = p.State.ForgetClientUses(ctx, "local:"+old.ID)
+			}
+		}
+	}
+	p.foldBare(ctx, tool)
+	return reopened, nil
 }
 
 // configuredIn reads a client's configuration again, after adding the
@@ -1757,6 +1776,8 @@ func funcs() template.FuncMap {
 		"newMessages":   newMessages,
 		"chatCount":     chatCount,
 		"liveTools":     liveTools,
+		"join":          strings.Join,
+		"toolKnown":     func(id string) bool { return toolTitle(id) != "" },
 		"initial": func(s string) string {
 			for _, r := range s {
 				if unicode.IsLetter(r) || unicode.IsDigit(r) {

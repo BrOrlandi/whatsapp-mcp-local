@@ -335,9 +335,9 @@ func TestConnectionsByPrefix(t *testing.T) {
 	}
 	defer st.Close()
 	ctx := context.Background()
-	_ = st.SeeClient(ctx, "cursor-vscode", "1.0", time.Now())
-	_ = st.SeeClient(ctx, "codex-mcp-client", "0.160.0", time.Now())
-	_ = st.SeeClient(ctx, "windsurf", "2", time.Now())
+	_ = st.SeeClientUse(ctx, "", "cursor-vscode", "1.0", time.Now())
+	_ = st.SeeClientUse(ctx, "", "codex-mcp-client", "0.160.0", time.Now())
+	_ = st.SeeClientUse(ctx, "", "windsurf", "2", time.Now())
 	p := &Panel{State: st}
 	keys := map[string]bool{}
 	for _, c := range p.connections(ctx, setup{}) {
@@ -359,8 +359,8 @@ func TestRenameConnection(t *testing.T) {
 	}
 	defer st.Close()
 	ctx := context.Background()
-	_ = st.SeeClient(ctx, "windsurf", "2", time.Now())
-	_ = st.SeeClient(ctx, "claude-code", "2.1", time.Now())
+	_ = st.SeeClientUse(ctx, "", "windsurf", "2", time.Now())
+	_ = st.SeeClientUse(ctx, "", "claude-code", "2.1", time.Now())
 	p := &Panel{State: st}
 	rename := func(client, name string) {
 		t.Helper()

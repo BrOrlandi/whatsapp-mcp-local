@@ -83,7 +83,11 @@
       button.disabled = true;
       button.textContent = client === "claude-desktop" && button.hasAttribute("data-reopens") ? t("Fechando o Claude e configurando…") : t("Configurando…");
       var add = function (replace) {
-        return api("/api/clients/" + client, { replace: replace }).then(function (result) {
+        // What the tool may do, when the step asks (the connect flow).
+        var level = document.querySelector('input[name="tool-access"]:checked');
+        var body = { replace: replace };
+        if (level) body.access = level.value;
+        return api("/api/clients/" + client, body).then(function (result) {
           if (result.conflict === undefined) return result;
           // Another server already answers to this name, most likely the
           // hosted v1. It is the person's to replace, not the page's.

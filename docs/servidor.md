@@ -229,7 +229,7 @@ dois jeitos de uma ferramenta entrar:
 - **Pelo login:** você cola o endereço na ferramenta, ela abre uma página do
   seu servidor, você digita a senha do painel e escolhe o que ela pode fazer.
   É o jeito do Claude no navegador e no celular e do ChatGPT.
-- **Com uma chave:** você cria uma chave no painel, em *Conexões*, e a
+- **Com uma chave:** você cria uma chave no painel (*Nova conexão*, *Criar uma chave*), e a
   ferramenta a manda em cada pedido. É o jeito das ferramentas que não fazem
   login: scripts, n8n, alguns agentes.
 
@@ -248,7 +248,7 @@ mesmo com o painel aberto. Confira o endereço antes de aprovar.
    personalizado*.
 2. Cole o endereço do MCP (`https://whatsapp.example.com/mcp`).
 3. O Claude abre a página do seu servidor: confira que ela diz que você volta
-   para `claude.ai`, escolha *Tudo* ou *Só ler*, digite a senha e aprove.
+   para `claude.ai`, escolha *Completo* ou *Só leitura*, digite a senha e aprove.
 
 O conector vale no navegador, no celular e no app do Claude ao mesmo tempo.
 
@@ -275,7 +275,7 @@ Com login (o Claude Code abre o navegador para a senha):
 claude mcp add --transport http whatsapp https://whatsapp.example.com/mcp
 ```
 
-Ou com uma chave criada em *Conexões*:
+Ou com uma chave criada no painel:
 
 ```sh
 claude mcp add --transport http whatsapp https://whatsapp.example.com/mcp \
@@ -284,7 +284,7 @@ claude mcp add --transport http whatsapp https://whatsapp.example.com/mcp \
 
 ### Uma ferramenta que só aceita chave
 
-Crie a chave em *Conexões* (ou no servidor, com
+Crie a chave no painel, em *Nova conexão* › *Criar uma chave* (ou no servidor, com
 `whatsapp-mcp apikey create --name "Nome da ferramenta"`) e configure a
 ferramenta com o endereço do MCP e o cabeçalho
 `Authorization: Bearer <chave>`.
@@ -340,7 +340,7 @@ traz a referência, para o `url` do `send_media_message`:
 {"url": "upload:3f9c0a7b5e2d4c1f8a6b9e0d7c3f2a1b", "name": "foto.jpg", "bytes": 48213, "mime_type": "image/jpeg", "expires_at": "2026-12-05T19:30:00Z"}
 ```
 
-- Só uma conexão que pode enviar manda arquivos: uma *Só ler* recebe 403.
+- Só uma conexão que pode enviar manda arquivos: uma *Só leitura* recebe 403.
 - A referência só vale para a conexão que mandou o arquivo, e o arquivo é
   apagado assim que é enviado, depois de uma hora, ou quando o servidor
   reinicia. O servidor nunca devolve o arquivo para ninguém.
@@ -361,14 +361,17 @@ Os detalhes (contratos, modelo de ameaças, limites, como desligar) estão em
 
 ## Conexões
 
-A página *Conexões* do painel lista quem entrou pelo endereço público: os
-logins e as chaves, com o que cada um pode fazer, quando entrou e quando usou
-pela última vez. *Cortar acesso* vale na hora, e o aplicativo que tinha
-aquele login passa a pedir a senha de novo se tentar voltar.
+*Suas conexões*, na primeira página do painel, lista quem entrou pelo
+endereço público: cada login e cada chave numa linha, com o que pode fazer,
+quando foi usado e por quais ferramentas. Em *Gerenciar* você muda o nome e o
+acesso (*Completo* ou *Só leitura*, que vale no pedido seguinte) ou corta o
+acesso. *Cortar acesso* vale na hora, e o aplicativo que tinha aquele login
+passa a pedir a senha de novo se tentar voltar. Abaixo, em *Neste servidor*,
+ficam as ferramentas que usam o MCP no próprio servidor, sem chave.
 
-- **Só ler:** um login ou uma chave *Só ler* vê e busca as conversas, mas não
-  envia, não apaga e não mexe em grupos. Escolha na hora de aprovar o login ou
-  de criar a chave.
+- **Só leitura:** um login ou uma chave *Só leitura* vê e busca as conversas,
+  mas não envia, não apaga e não mexe em grupos. Escolha na hora de aprovar o
+  login ou de criar a chave, e mude depois em *Gerenciar*.
 - **Chave esquecida:** uma chave que ninguém usa nas primeiras 24 horas deixa
   de valer, e a página a mostra como *Expirada*.
 - Pelo terminal: `whatsapp-mcp apikey list`, `create` e `revoke`.
@@ -377,7 +380,7 @@ aquele login passa a pedir a senha de novo se tentar voltar.
 
 Trocar a senha encerra todas as sessões do painel e todos os logins das
 ferramentas, que terão de entrar de novo. **As chaves continuam valendo:**
-depois de trocar a senha, abra *Conexões* e corte as chaves que não reconhecer
+depois de trocar a senha, abra *Suas conexões* e corte as chaves que não reconhecer
 ou não usar mais.
 
 - Com Docker: `WAMCP_NEW_PASSWORD=1 bash install-docker.sh`, respondendo a
@@ -440,8 +443,8 @@ Sem Docker, os dados ficam em `~/.whatsapp-mcp` e na pasta do wacli
 | *O servidor está recebendo muitas tentativas de senha agora* | Muita gente (ou alguém) está tentando senhas. Espere alguns segundos e tente de novo. Com uma senha longa e aleatória, não há risco |
 | Na página de autorização: *o endereço de retorno deste pedido não é um dos que o aplicativo declarou* | O pedido não veio do aplicativo que diz ser. Não continue |
 | Na página de autorização: *não foi possível ler a descrição do aplicativo* | O servidor não conseguiu baixar a descrição do aplicativo. Tente de novo em um minuto |
-| A ferramenta recebe `401` com `resource_metadata` | Falta a chave ou o login, ou eles foram cortados em *Conexões*. Conecte de novo |
-| A ferramenta recebe *not allowed for this connection* | A conexão é *Só ler*. Para enviar, crie outra com *Tudo* |
+| A ferramenta recebe `401` com `resource_metadata` | Falta a chave ou o login, ou eles foram cortados em *Suas conexões*. Conecte de novo |
+| A ferramenta recebe *not allowed for this connection* | A conexão é *Só leitura*. Para enviar, mude para *Completo* em *Gerenciar* |
 | A ferramenta recebe *asked WhatsApp about too many numbers or groups lately* | O limite das consultas ao WhatsApp. Espere o tempo que a mensagem diz |
 | O contêiner não fica `healthy` | `docker compose logs whatsapp-mcp` mostra o motivo |
 | `CPU ISA level is lower than required` no registro | O processador `amd64` não tem AVX2 (`grep -c avx2 /proc/cpuinfo` dá zero), e o wacli não roda nele |

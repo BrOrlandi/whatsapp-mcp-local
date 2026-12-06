@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/httpserver"
@@ -13,18 +12,13 @@ import (
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/public"
 )
 
-// The server mode's Conexões page: the agents let in from outside, by an
-// OAuth login or an API key, with what each may do, and a way to cut each
-// one off. Without the server mode the page does not exist.
-
-type accessItem struct {
-	ID, KindKey, Name, Kind, Access, Created, Used string
-	Expired                                        bool
-}
+// The server mode's key page (/conexoes, out of the menu since 1.10): where
+// an API key is made and shown the one time it is ever seen. The keys and
+// logins are listed, changed and cut in Suas conexões, on the first page.
+// Without the server mode the page does not exist.
 
 type accessPage struct {
 	layout
-	Items      []accessItem
 	Address    string
 	NewKey     string
 	NewKeyName string
@@ -49,7 +43,7 @@ func (p *Panel) registerRemoteAccess(mux httpserver.Mux) {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
-		key, k, err := public.CreateKey(r.Context(), p.State, r.PostFormValue("name"), r.PostFormValue("read_only") != "", time.Now())
+		key, k, err := public.CreateKey(r.Context(), p.State, r.PostFormValue("name"), r.PostFormValue("read_only") != "" || r.PostFormValue("access") == "read", time.Now())
 		if err != nil {
 			msg := err.Error()
 			if errors.Is(err, public.ErrKeyName) {
@@ -94,43 +88,6 @@ func (p *Panel) registerRemoteAccess(mux httpserver.Mux) {
 
 func (p *Panel) accessPage(r *http.Request, newKey, newKeyName string) accessPage {
 	s := p.snapshot(r.Context())
-	pg := accessPage{layout: p.layout(r, i18n.N("Conexões"), "conexoes", s), Address: p.PublicURL + "/mcp",
+	return accessPage{layout: p.layout(r, i18n.N("Chaves"), "conectar", s), Address: p.PublicURL + "/mcp",
 		NewKey: newKey, NewKeyName: newKeyName}
-	ctx, now := r.Context(), time.Now()
-	used := func(t *time.Time) string {
-		if t == nil {
-			return i18n.T("ainda não usada")
-		}
-		return i18n.Tf("usada %s", relativeSince(*t))
-	}
-	access := func(readOnly bool) string {
-		if readOnly {
-			return i18n.T("só ler")
-		}
-		return i18n.T("tudo")
-	}
-	list := p.State.Connections
-	if p.Logins != nil {
-		list = p.Logins
-	}
-	if logins, err := list(ctx); err == nil {
-		for _, c := range logins {
-			pg.Items = append(pg.Items, accessItem{ID: c.ID, KindKey: "login", Name: c.ClientName, Kind: i18n.T("login"),
-				Access: access(c.ReadOnly), Created: i18n.Tf("entrou %s", relativeSince(c.CreatedAt)), Used: used(c.LastUsedAt)})
-		}
-	}
-	if keys, err := public.Keys(ctx, p.State, now); err == nil {
-		for _, k := range keys {
-			item := accessItem{ID: k.ID, KindKey: "key", Name: k.Name, Kind: i18n.T("chave"), Access: access(k.ReadOnly),
-				Created: i18n.Tf("criada %s", relativeSince(k.CreatedAt)), Used: used(k.LastUsedAt), Expired: k.Expired}
-			switch {
-			case k.Expired:
-				item.Used = i18n.T("ninguém usou nas primeiras 24 horas, e ela deixou de valer")
-			case k.ExpiresAt != nil:
-				item.Used = i18n.Tf("ainda não usada: deixa de valer %s se ninguém usar", strings.TrimSpace(momentAny(*k.ExpiresAt)))
-			}
-			pg.Items = append(pg.Items, item)
-		}
-	}
-	return pg
 }

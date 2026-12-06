@@ -245,6 +245,7 @@ input+.actions,.reveal+.actions,input+.muted,.reveal+.muted{margin-top:16px}
 .row__main{flex:1 1 220px;min-width:0}
 .row__title{font-weight:600;overflow-wrap:anywhere}
 .row__meta{display:block;font-weight:400;font-size:.84rem;color:var(--muted)}
+.rows__subtitle{margin:16px 0 8px;font-size:.84rem;font-weight:600;color:var(--muted)}
 .row__label{display:flex;align-items:center;gap:11px;flex:1 1 220px;min-width:0;cursor:pointer}
 .row__remove{margin-left:auto;flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;text-decoration:none;color:var(--muted);font-size:.95rem;line-height:1;border:1px solid transparent}
 .row__remove:hover{background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger)}

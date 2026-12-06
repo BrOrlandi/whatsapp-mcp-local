@@ -52,8 +52,19 @@ var logos = map[string]string{
 	"cursor":      `<path fill="currentColor" fill-rule="evenodd" d="M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z"/>`,
 }
 
-// markOf is the logo of each connection with one, by its key.
-var markOf = map[string]string{"claude-desktop": "claude", "claude-code": "claude-code", "codex": "openai", "cursor": "cursor"}
+// logoViewBox is the drawing area of a logo that is not drawn on the
+// 24-unit square of the others.
+var logoViewBox = map[string]string{"orca": "6.67 70.67 318.6 202.67"}
+
+// orcaLogo is the Orca's own mark, from the app (resources/logo.svg), in
+// the text colour.
+const orcaLogo = `<path fill="currentColor" d="m 177.81311,248.33334 c 23.82304,-41.29793 40.54045,-66.84626 49.51207,-75.66667 6.81685,-6.70196 10.07373,-8.7374 20.07265,-12.54475 34.57822,-13.16655 61.04674,-26.78733 72.37222,-37.24295 9.62924,-8.88966 9.34286,-9.01142 -23.43671,-9.964 -35.71756,-1.03796 -43.72989,0.42119 -62.17546,11.323 -16.72118,9.88265 -34.20103,30.11225 -42.74704,49.47157 -2.57353,5.82985 -14.81294,44.3056 -27.96399,87.90747 -2.86036,9.48343 -3.02466,11.71633 -0.86213,11.71633 0.44382,0 7.29659,-11.25 15.22839,-25 z m -65.14644,-8.32267 C 120,239.3326 130.5,237.50979 136,235.95998 c 5.5,-1.5498 12.25,-3.13783 15,-3.52895 2.75,-0.39111 5,-0.95485 5,-1.25275 0,-0.29789 2.15135,-7.58487 4.78078,-16.19328 8.49209,-27.80201 12.21334,-40.41629 21.13747,-71.65166 4.81891,-16.86667 11.23502,-39.185 14.25802,-49.596301 5.12803,-17.66103 5.74763,-23.07037 2.64253,-23.07037 -1.84887,0 -4.07048,6.908293 -16.72243,52.000001 -21.78975,77.65896 -20.80806,74.74393 -26.84794,79.72251 -7.5925,6.25838 -25.03916,14.82524 -36.10856,17.73044 -17.0947,4.48656 -33.410599,3.86724 -53.116765,-2.01622 -18.569242,-5.54403 -23.142662,-5.80284 -33.639754,-1.9037 -5.875424,2.18242 -9.864152,5.04363 -16.716684,11.99127 -4.95,5.0187 -9.0000001,10.02884 -9.0000001,11.13364 0,1.75174 5.9276921,2.00299 46.3333351,1.96383 25.483334,-0.0247 52.333338,-0.59969 59.666668,-1.27777 z M 252.69513,104.63708 c 12.18267,-3.48651 15.77304,-7.895503 9.63821,-11.835773 -10.19296,-6.546726 -36.19849,-1.77301 -41.19436,7.561863 -1.2556,2.3461 -0.98698,3.2037 1.68353,5.375 2.69471,2.19098 4.59991,2.47691 12.53928,1.88189 5.14899,-0.3859 12.94899,-1.72824 17.33334,-2.98298 z"/>`
+
+func init() { logos["orca"] = orcaLogo }
+
+// markOf is the logo of each connection with one, by its key. ChatGPT
+// shows the OpenAI mark, as the Codex does.
+var markOf = map[string]string{"claude-desktop": "claude", "claude-code": "claude-code", "codex": "openai", "cursor": "cursor", "chatgpt": "openai"}
 
 // toolmark draws a tool's logo, or the icon of that name when it has none.
 func toolmark(name string) template.HTML {
@@ -61,7 +72,11 @@ func toolmark(name string) template.HTML {
 		name = m
 	}
 	if l, ok := logos[name]; ok {
-		return template.HTML(`<svg class="icon icon--logo" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">` + l + `</svg>`)
+		box := "0 0 24 24"
+		if b, ok := logoViewBox[name]; ok {
+			box = b
+		}
+		return template.HTML(`<svg class="icon icon--logo" viewBox="` + box + `" width="22" height="22" aria-hidden="true" focusable="false">` + l + `</svg>`)
 	}
 	return icon(name)
 }

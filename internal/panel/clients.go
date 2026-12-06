@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/caller"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/i18n"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/platform"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/public"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/state"
 )
 
@@ -119,18 +121,88 @@ type setup struct {
 	Key string
 }
 
-// Connection is one row of "Suas conexões": a client that is configured here,
-// has used the server, or both.
+// Connection is one row of "Suas conexões": one access to the WhatsApp. A
+// key or a login of the server, or a tool's own key on this computer, is a
+// row of its own, with what it may do and which tools used it; a tool that
+// comes without a credential of its own (every tool connected before 1.10)
+// is a row by its name, below them (docs/plano-permissoes-local.md,
+// section 3).
 type Connection struct {
-	Key  string
+	// Key is the connect flow's key of the tool, when the row is one it
+	// knows ("claude-code"), or "client:<name>" for any other tool.
+	Key string
+	// ID names the row in the panel's forms: the tool's key or
+	// "client:<name>" for a tool without a credential, and "local:<id>",
+	// "key:<id>" or "login:<id>" for an access.
+	ID   string
 	Tool string
 	// Mark is the tool's logo; empty for any other tool, which shows the
-	// initial of its name, and whose name the person may change.
+	// initial of its name.
 	Mark       string
 	Version    string
 	Configured bool
 	Live       bool
 	LastUsed   time.Time
+	// Credential is "local", "key" or "login"; empty for a tool without one.
+	Credential string
+	ReadOnly   bool
+	// Users are the tools that used this access, as a person calls them.
+	Users []string
+	// Expired is a server key nobody used in its first day; ExpiresAt is
+	// when an unused one stops working.
+	Expired   bool
+	ExpiresAt *time.Time
+	// Renamable is a row whose name the person may change.
+	Renamable bool
+	// FirstBare is the first row without a credential after rows with one:
+	// the list puts a subtitle above it.
+	FirstBare bool
+}
+
+// Level is what the access may do, in words.
+func (c Connection) Level() string {
+	if c.ReadOnly {
+		return i18n.T("Só leitura")
+	}
+	return i18n.T("Completo")
+}
+
+// Summary is the row's configuration in words: what it may do, when it was
+// last used and by which tools.
+func (c Connection) Summary() string {
+	parts := []string{c.Level()}
+	if c.Credential == "" {
+		parts = append(parts, i18n.T("sem chave própria"))
+	}
+	switch {
+	case c.Expired:
+		parts = append(parts, i18n.T("ninguém usou nas primeiras 24 horas, e ela deixou de valer"))
+	case c.Live:
+		parts = append(parts, i18n.Tf("usada %s", relativeSince(c.LastUsed)))
+		if by := usedBy(c.Users); by != "" {
+			parts = append(parts, by)
+		}
+	case c.Configured:
+		parts = append(parts, i18n.T("configurada, ainda não se conectou; reinicie a ferramenta"))
+	case c.ExpiresAt != nil:
+		parts = append(parts, i18n.Tf("ainda não usada: deixa de valer %s se ninguém usar", strings.TrimSpace(momentAny(*c.ExpiresAt))))
+	default:
+		parts = append(parts, i18n.T("ainda não usada"))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// usedBy says which tools used an access: "pelo Claude Code e pelo Codex".
+func usedBy(users []string) string {
+	switch len(users) {
+	case 0:
+		return ""
+	case 1:
+		return i18n.Tf("pelo %s", users[0])
+	case 2:
+		return i18n.Tf("pelo %s e pelo %s", users[0], users[1])
+	}
+	return i18n.Tf("pelo %s e mais %d", users[0], len(users)-1)
 }
 
 // clientNames turns what a client calls itself at initialize into what a
@@ -155,17 +227,34 @@ func toolName(name string) string {
 	return name
 }
 
-func (p *Panel) codeArgs() []string {
+// bearer is what a tool's configuration sends: the tool's own key when the
+// panel made one for it, or else the old token, when one is set. The
+// snippets on the page always come without a key (bearer ""), so a key is
+// never shown there: it only goes into the file the panel writes.
+func (p *Panel) bearer(key string) string {
+	if key != "" {
+		return key
+	}
+	return p.Token
+}
+
+func (p *Panel) codeArgs() []string { return p.codeArgsWith("") }
+
+func (p *Panel) codeArgsWith(key string) []string {
 	args := []string{"mcp", "add", "--scope", "user", "--transport", "http", ServerName, p.endpoint()}
-	if p.Token != "" {
-		args = append(args, "--header", "Authorization: Bearer "+p.Token)
+	if b := p.bearer(key); b != "" {
+		args = append(args, "--header", "Authorization: Bearer "+b)
 	}
 	return args
 }
 
-func (p *Panel) codexArgs() []string {
+func (p *Panel) codexArgs() []string { return p.codexArgsWith("") }
+
+// codexArgsWith adds the server; with a key, the key goes into the file
+// afterwards (addCodexHeader), in place of the old token's variable.
+func (p *Panel) codexArgsWith(key string) []string {
 	args := []string{"mcp", "add", ServerName, "--url", p.endpoint()}
-	if p.Token != "" {
+	if p.Token != "" && key == "" {
 		// Codex sends the key from its own environment, never from its file.
 		args = append(args, "--bearer-token-env-var", "WHATSAPP_MCP_TOKEN")
 	}
@@ -181,15 +270,21 @@ func (p *Panel) codexTOML() string {
 }
 
 // cursorEntry is the server as Cursor's mcp.json lists it: by address.
-func (p *Panel) cursorEntry() map[string]any {
+func (p *Panel) cursorEntry() map[string]any { return p.cursorEntryWith("") }
+
+func (p *Panel) cursorEntryWith(key string) map[string]any {
 	entry := map[string]any{"url": p.endpoint()}
-	if p.Token != "" {
-		entry["headers"] = map[string]string{"Authorization": "Bearer " + p.Token}
+	if b := p.bearer(key); b != "" {
+		entry["headers"] = map[string]string{"Authorization": "Bearer " + b}
 	}
 	return entry
 }
 
-func (p *Panel) desktopEntry() map[string]any {
+func (p *Panel) desktopEntry() map[string]any { return p.desktopEntryWith("") }
+
+// desktopEntryWith is the bridge's entry; the bridge sends what
+// WHATSAPP_MCP_TOKEN holds as the Bearer, the tool's key or the old token.
+func (p *Panel) desktopEntryWith(key string) map[string]any {
 	entry := map[string]any{"command": p.Desktop.Command}
 	if len(p.Desktop.Args) > 0 {
 		entry["args"] = p.Desktop.Args
@@ -198,8 +293,8 @@ func (p *Panel) desktopEntry() map[string]any {
 	for k, v := range p.Desktop.Env {
 		env[k] = v
 	}
-	if p.Token != "" {
-		env["WHATSAPP_MCP_TOKEN"] = p.Token
+	if b := p.bearer(key); b != "" {
+		env["WHATSAPP_MCP_TOKEN"] = b
 	}
 	if len(env) > 0 {
 		entry["env"] = env
@@ -424,47 +519,191 @@ func (p *Panel) remoteSetup() setup {
 	}
 }
 
-// connections merges what is configured with what has actually connected.
+// connections is the list of "Suas conexões": first each access with a
+// credential (a tool's own key here, a key or a login of the server), then
+// each tool that came without one, merged with what is configured here.
 func (p *Panel) connections(ctx context.Context, s setup) []Connection {
-	seen, _ := p.State.Clients(ctx)
-	byName := map[string]state.Client{}
-	for _, c := range seen {
-		byName[c.Name] = c
+	uses, _ := p.State.ClientUses(ctx)
+	byAccess := map[string][]state.ClientUse{}
+	for _, u := range uses {
+		byAccess[u.Access] = append(byAccess[u.Access], u)
 	}
-	var out []Connection
-	// A tool is known by the start of the name it gives: the rest may carry
-	// the editor or the version.
+	configured := map[string]bool{"claude-desktop": s.Desktop.Configured, "claude-code": s.Code.Configured,
+		"codex": s.Codex.Configured, "cursor": s.Cursor.Configured}
+	var own []Connection
+	// used fills in a row with what its access's uses say, and the tool it
+	// is when the row does not say: the first known one among them.
+	used := func(c *Connection, access string, at *time.Time) {
+		if at != nil {
+			c.LastUsed = *at
+		}
+		for _, u := range byAccess[access] {
+			if u.LastSeen.After(c.LastUsed) {
+				c.LastUsed = u.LastSeen
+			}
+			if u.Version != "" && c.Version == "" {
+				c.Version = u.Version
+			}
+			name := p.toolLabel(ctx, u.Name)
+			if name != c.Tool && !slices.Contains(c.Users, name) {
+				c.Users = append(c.Users, name)
+			}
+		}
+		c.Live = !c.LastUsed.IsZero()
+		// An access one known tool used is that tool's, for its logo and
+		// the connect flow; one several tools share is none of them.
+		if names := byAccess[access]; c.Key == "" && len(names) > 0 {
+			key := guideKeyOf(names[0].Name)
+			for _, u := range names[1:] {
+				if guideKeyOf(u.Name) != key {
+					key = ""
+				}
+			}
+			c.Key = key
+		}
+		// Any other tool that used it is the connect flow's "outra".
+		if c.Key == "" && len(byAccess[access]) > 0 {
+			c.Key = "client:" + byAccess[access][0].Name
+		}
+	}
+	// keyedUse is when each tool the panel gave a key last used it.
+	keyedUse := map[string]time.Time{}
+	if keys, err := p.State.LocalKeys(ctx); err == nil {
+		claimed := map[string]bool{}
+		for _, k := range keys {
+			c := Connection{ID: "local:" + k.ID, Tool: k.Name, Credential: "local", ReadOnly: k.ReadOnly, Renamable: true, Key: k.Tool}
+			// The newest key of a tool the panel configured is the one in
+			// its configuration.
+			if k.Tool != "" && !claimed[k.Tool] {
+				claimed[k.Tool], c.Configured = true, configured[k.Tool]
+				configured[k.Tool] = false
+			}
+			used(&c, c.ID, k.LastUsedAt)
+			c.Mark = markFor(c.Key, k.Name)
+			if k.Tool != "" && c.LastUsed.After(keyedUse[k.Tool]) {
+				keyedUse[k.Tool] = c.LastUsed
+			}
+			own = append(own, c)
+		}
+	}
+	if p.PublicURL != "" {
+		list := p.State.Connections
+		if p.Logins != nil {
+			list = p.Logins
+		}
+		if logins, err := list(ctx); err == nil {
+			for _, l := range logins {
+				c := Connection{ID: "login:" + l.ID, Tool: l.ClientName, Credential: "login", ReadOnly: l.ReadOnly, Renamable: true}
+				if label, _ := p.State.AccessLabel(ctx, c.ID); label != "" {
+					c.Tool = label
+				}
+				used(&c, c.ID, l.LastUsedAt)
+				c.Mark = markFor(c.Key, l.ClientName)
+				own = append(own, c)
+			}
+		}
+		if keys, err := public.Keys(ctx, p.State, time.Now()); err == nil {
+			for _, k := range keys {
+				c := Connection{ID: "key:" + k.ID, Tool: k.Name, Credential: "key", ReadOnly: k.ReadOnly, Renamable: true,
+					Expired: k.Expired, ExpiresAt: k.ExpiresAt}
+				if label, _ := p.State.AccessLabel(ctx, c.ID); label != "" {
+					c.Tool = label
+				}
+				used(&c, c.ID, k.LastUsedAt)
+				c.Mark = markFor(c.Key, k.Name)
+				own = append(own, c)
+			}
+		}
+	}
+	sort.SliceStable(own, func(i, j int) bool { return own[i].LastUsed.After(own[j].LastUsed) })
+
+	// The tools without a credential: one row per tool, by the start of the
+	// name it gives (the rest may carry the editor or the version).
+	byName := map[string]state.ClientUse{}
+	for _, u := range byAccess[""] {
+		byName[u.Name] = u
+	}
+	var bare []Connection
 	add := func(key, tool string, configured bool, prefix string) {
-		var c state.Client
+		var c state.ClientUse
 		ok := false
 		for name, seen := range byName {
 			if strings.HasPrefix(name, prefix) && (!ok || seen.LastSeen.After(c.LastSeen)) {
 				c, ok = seen, true
 			}
 		}
-		if !configured && !ok {
-			return
+		// A tool that has used its own key since it last came without one
+		// is that key's row now.
+		if !configured && !keyedUse[key].IsZero() && !c.LastSeen.After(keyedUse[key]) {
+			ok = false
 		}
 		for name := range byName {
 			if strings.HasPrefix(name, prefix) {
 				delete(byName, name)
 			}
 		}
-		out = append(out, Connection{Key: key, Tool: tool, Mark: key, Version: c.Version, Configured: configured, Live: ok, LastUsed: c.LastSeen})
-	}
-	add("claude-desktop", "Claude Desktop", s.Desktop.Configured, "claude-ai")
-	add("claude-code", "Claude Code", s.Code.Configured, "claude-code")
-	add("codex", "Codex", s.Codex.Configured, codexClient)
-	add("cursor", "Cursor", s.Cursor.Configured, cursorClient)
-	for name, c := range byName {
-		tool := toolName(name)
-		if label, _ := p.State.Setting(ctx, clientLabel+name); label != "" {
-			tool = label
+		if !configured && !ok {
+			return
 		}
-		out = append(out, Connection{Key: "client:" + name, Tool: tool, Version: c.Version, Live: true, LastUsed: c.LastSeen})
+		bare = append(bare, Connection{Key: key, ID: key, Tool: tool, Mark: key, Version: c.Version, Configured: configured, Live: ok, LastUsed: c.LastSeen})
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].LastUsed.After(out[j].LastUsed) })
-	return out
+	add("claude-desktop", "Claude Desktop", configured["claude-desktop"], "claude-ai")
+	add("claude-code", "Claude Code", configured["claude-code"], "claude-code")
+	add("codex", "Codex", configured["codex"], codexClient)
+	add("cursor", "Cursor", configured["cursor"], cursorClient)
+	for name, c := range byName {
+		bare = append(bare, Connection{Key: "client:" + name, ID: "client:" + name, Tool: p.toolLabel(ctx, name), Mark: markFor("", name),
+			Version: c.Version, Live: true, LastUsed: c.LastSeen, Renamable: true})
+	}
+	sort.SliceStable(bare, func(i, j int) bool { return bare[i].LastUsed.After(bare[j].LastUsed) })
+	if len(own) > 0 && len(bare) > 0 {
+		bare[0].FirstBare = true
+	}
+	return append(own, bare...)
+}
+
+// toolLabel is how a person calls a tool by the name it gives: the name
+// they gave it here, or the tool's own.
+func (p *Panel) toolLabel(ctx context.Context, name string) string {
+	if label, _ := p.State.Setting(ctx, clientLabel+name); label != "" {
+		return label
+	}
+	return toolName(name)
+}
+
+// guideKeyOf is the connect flow's key of the tool a name is, or "".
+func guideKeyOf(name string) string {
+	name = strings.ToLower(name)
+	for _, k := range []struct{ prefix, key string }{{"claude-ai", "claude-desktop"}, {"claude-code", "claude-code"}, {codexClient, "codex"}, {cursorClient, "cursor"}} {
+		if strings.HasPrefix(name, k.prefix) {
+			return k.key
+		}
+	}
+	return ""
+}
+
+// markFor is the logo of a row: its tool's, when the connect flow knows it,
+// or one known by the name (the Orca, the ChatGPT, a login named Claude).
+// The panel only draws the logos it carries: never one an OAuth client
+// sends (logo_uri), an image of someone else's choosing.
+func markFor(key, name string) string {
+	if key != "" && !strings.HasPrefix(key, "client:") {
+		return key
+	}
+	n := strings.ToLower(strings.TrimSpace(name))
+	switch {
+	case guideKeyOf(n) != "":
+		return guideKeyOf(n)
+	case n == "claude" || strings.HasPrefix(n, "claude "):
+		return "claude"
+	case strings.HasPrefix(n, "chatgpt") || strings.HasPrefix(n, "openai"):
+		return "chatgpt"
+	case strings.HasPrefix(n, "codex"):
+		return "codex"
+	case strings.HasPrefix(n, "orca"):
+		return "orca"
+	}
+	return ""
 }
 
 // desktopCommandLine is the Desktop entry as one command to run, quoted for
@@ -511,7 +750,7 @@ func describeEntry(entry map[string]any) string {
 
 // addClaudeCode registers the server with Claude Code. A server of the same
 // name pointing elsewhere is replaced only when replace is true.
-func (p *Panel) addClaudeCode(ctx context.Context, replace bool) error {
+func (p *Panel) addClaudeCode(ctx context.Context, replace bool, key string) error {
 	bin := findClaude()
 	if bin == "" {
 		return userError{i18n.T("o comando claude não foi encontrado; instale o Claude Code ou rode o comando mostrado")}
@@ -526,7 +765,7 @@ func (p *Panel) addClaudeCode(ctx context.Context, replace bool) error {
 		platform.Background(rm)
 		_ = rm.Run()
 	}
-	add := exec.CommandContext(ctx, bin, p.codeArgs()...)
+	add := exec.CommandContext(ctx, bin, p.codeArgsWith(key)...)
 	platform.Background(add)
 	out, err := add.CombinedOutput()
 	p.codeInfo(ctx, true)
@@ -564,7 +803,7 @@ const (
 
 // addCursor writes the server into Cursor's mcp.json, which every project
 // sees, keeping a copy of the file first.
-func (p *Panel) addCursor(replace bool) error {
+func (p *Panel) addCursor(replace bool, key string) error {
 	if info := p.cursorInfo(); info.Other != "" && !replace {
 		return errConflict{"Cursor", info.Other}
 	}
@@ -572,7 +811,7 @@ func (p *Panel) addCursor(replace bool) error {
 		for _, name := range legacyNames {
 			delete(servers, name)
 		}
-		servers[ServerName] = p.cursorEntry()
+		servers[ServerName] = p.cursorEntryWith(key)
 	})
 }
 
@@ -600,7 +839,7 @@ func CursorConfigPath() string {
 // addCodex registers the server with Codex, whose app, command line and
 // editor extension share one configuration. A server of the same name
 // pointing elsewhere is replaced only when replace is true.
-func (p *Panel) addCodex(ctx context.Context, replace bool) error {
+func (p *Panel) addCodex(ctx context.Context, replace bool, key string) error {
 	bin := findCodex()
 	if bin == "" {
 		return userError{i18n.T("o comando codex não foi encontrado; instale o Codex ou configure à mão")}
@@ -611,9 +850,16 @@ func (p *Panel) addCodex(ctx context.Context, replace bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	p.runCodexRemove(ctx, bin)
-	add := exec.CommandContext(ctx, bin, p.codexArgs()...)
+	add := exec.CommandContext(ctx, bin, p.codexArgsWith(key)...)
 	platform.Background(add)
 	out, err := add.CombinedOutput()
+	if err == nil && key != "" {
+		// codex mcp add writes no header: the key goes into the file, as a
+		// header the ChatGPT and Codex apps send too (an environment
+		// variable, which the old token uses, they do not see).
+		err = addCodexHeader(CodexConfigPath(), "Bearer "+key)
+		out = []byte(fmt.Sprint(err))
+	}
 	p.codexInfo(ctx, true)
 	if err != nil {
 		return errors.New(i18n.Tf("codex mcp add falhou: %s", strings.TrimSpace(string(out))))
@@ -642,6 +888,47 @@ func (p *Panel) runCodexRemove(ctx context.Context, bin string) {
 		platform.Background(rm)
 		_ = rm.Run()
 	}
+}
+
+// addCodexHeader puts the Authorization header into this server's section
+// of Codex's config.toml, right after the section's name, keeping a copy of
+// the file first. The rest of the file is left as it is.
+func addCodexHeader(path, bearer string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(string(raw), "\n")
+	header := "[mcp_servers." + ServerName + "]"
+	at := -1
+	for i, l := range lines {
+		if strings.TrimSpace(l) == header {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return errors.New(i18n.Tf("o WhatsApp não apareceu em %s", path))
+	}
+	// Drop a header line left from before, within this section.
+	for i := at + 1; i < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[i]), "["); i++ {
+		if t := strings.TrimSpace(lines[i]); strings.HasPrefix(t, "http_headers") {
+			lines = append(lines[:i], lines[i+1:]...)
+			i--
+		}
+	}
+	quoted, _ := json.Marshal(bearer)
+	line := `http_headers = { "Authorization" = ` + string(quoted) + ` }`
+	lines = append(lines[:at+1], append([]string{line}, lines[at+1:]...)...)
+	backup := path + ".bak-" + time.Now().Format("20060102-150405")
+	if err := os.WriteFile(backup, raw, 0o600); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strings.Join(lines, "\n")), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // CodexConfigPath is where Codex keeps its configuration.
@@ -739,7 +1026,7 @@ func editServers(path, tool string, f func(servers map[string]any)) error {
 // addClaudeDesktop writes the server into the Desktop configuration, keeping
 // a copy of the file first. A server of the same name pointing elsewhere is
 // replaced only when replace is true.
-func (p *Panel) addClaudeDesktop(replace bool) error {
+func (p *Panel) addClaudeDesktop(replace bool, key string) error {
 	if info := p.desktopInfo(); info.Other != "" && !replace {
 		return errConflict{"Claude Desktop", info.Other}
 	}
@@ -747,7 +1034,7 @@ func (p *Panel) addClaudeDesktop(replace bool) error {
 		for _, name := range legacyNames {
 			delete(servers, name)
 		}
-		servers[ServerName] = p.desktopEntry()
+		servers[ServerName] = p.desktopEntryWith(key)
 	})
 }
 

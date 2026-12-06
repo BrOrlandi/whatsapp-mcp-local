@@ -8,6 +8,20 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 
 ### Adicionado
 
+- **Cada ferramenta de IA com o seu próprio acesso, também no computador.**
+  Ao conectar o Claude Desktop, o Claude Code, o Codex ou o Cursor, você
+  escolhe o que a ferramenta pode fazer: *Completo* (ler, buscar, enviar e
+  organizar) ou *Só leitura* (vê e busca, mas não envia, não apaga e não mexe
+  em grupos). O app escreve na configuração dela uma chave só dela, e o nível
+  muda depois em *Gerenciar*, valendo no pedido seguinte. As ferramentas que
+  você já tinha conectado continuam funcionando como antes, com acesso
+  completo: para escolher o nível de uma delas, abra *Gerenciar* e clique em
+  *Dar uma chave própria*. *Só leitura* vale para o que a ferramenta faz pelo
+  WhatsApp MCP; uma ferramenta que roda comandos no computador ainda alcança
+  os arquivos dele. Uma ressalva para quem usa o token opcional
+  (`WHATSAPP_MCP_TOKEN`) e voltar para a 1.9: as ferramentas conectadas pela
+  1.10 precisam ser conectadas de novo lá.
+
 - **Servidor: enviar um arquivo que está no seu computador.** Antes, uma
   ferramenta de IA ligada ao servidor só conseguia mandar uma foto ou um
   documento que já estivesse num endereço `https` na internet. Agora, quando
@@ -18,7 +32,7 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   Claude Desktop ligado ao servidor pela ponte (`whatsapp-mcp bridge --url`),
   a ponte manda o arquivo sozinha, sem comando nenhum. O arquivo fica no
   servidor só até ser enviado, ou por uma hora, e só a conexão que o mandou
-  consegue usá-lo; uma conexão *Só ler* não manda arquivos. Scripts com uma
+  consegue usá-lo; uma conexão *Só leitura* não manda arquivos. Scripts com uma
   chave também podem mandar o arquivo direto para `/mcp/files` (veja
   [docs/servidor.md](docs/servidor.md#enviar-arquivos)). O limite é o do
   WhatsApp, 100 MiB.
@@ -43,6 +57,20 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   nada novo. Obrigado, @marcus-06 (#17).
 
 ### Mudado
+
+- **Uma lista só de conexões.** *Suas conexões*, na primeira página, mostra
+  cada acesso numa linha, com o que ele pode fazer, quando foi usado e por
+  quais ferramentas, e um *Gerenciar* que renomeia, muda o acesso ou corta. No
+  servidor, os logins e as chaves aparecem ali também, e a aba *Conexões* sai
+  do menu (o endereço continua, para criar uma chave, agora em *Nova
+  conexão*). As ferramentas sem chave própria ficam abaixo, em *Neste
+  computador* (ou *Neste servidor*). O Orca e o ChatGPT ganham o seu ícone na
+  lista.
+- **Os níveis de acesso se chamam *Completo* e *Só leitura*,** no lugar de
+  *Tudo* e *Só ler*, também na página de permitir acesso do servidor e na
+  linha de comando (`whatsapp-mcp apikey list`; o `--json` não muda). No
+  servidor, o acesso de um login ou de uma chave agora muda em *Gerenciar*,
+  sem precisar criar outro.
 
 - **"Baixar a versão nova" abre a página de download do site.** Onde o app não
   se atualiza sozinho (no Linux instalado pelo `.deb`), o botão agora leva a

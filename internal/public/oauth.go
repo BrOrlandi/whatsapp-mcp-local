@@ -402,7 +402,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, pr peer) {
 	// The person chooses what the app may do: nothing is preselected.
 	access := r.PostFormValue("access")
 	if access != "full" && access != "read" {
-		s.consent(w, r, ar, c, i18n.T("Escolha o que este aplicativo pode fazer: tudo, ou só ler."), http.StatusBadRequest)
+		s.consent(w, r, ar, c, i18n.T("Escolha o que este aplicativo pode fazer: Completo ou Só leitura."), http.StatusBadRequest)
 		return
 	}
 	// The password again, unless it was just typed at the first step for
@@ -772,11 +772,11 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request, ar authRequest,
 			"Loopback":        loopbackOnly(c),
 			"LoopbackWarning": i18n.T("Este aplicativo volta para um programa no computador de quem está conectando. Qualquer programa ali pode usar esse nome: só aprove se foi você que pediu agora."),
 			"AccessLabel":     i18n.T("O que ele pode fazer"),
-			"Full":            i18n.T("Tudo: ler, buscar, enviar e organizar"),
-			"Read":            i18n.T("Só ler: vê e busca, mas não envia, não apaga e não mexe em grupos"),
+			"Full":            i18n.T("Completo: ler, buscar, enviar e organizar"),
+			"Read":            i18n.T("Só leitura: vê e busca, mas não envia, não apaga e não mexe em grupos"),
 			"AskPassword":     s.needsPassword(r, ar) && !passed, "PasswordLabel": i18n.T("Senha do painel"),
 			"Allow": i18n.T("Permitir"),
-			"Note":  i18n.T("Você pode cortar este acesso quando quiser, no painel, em Conexões."),
+			"Note":  i18n.T("Você pode mudar ou cortar este acesso quando quiser, no painel, em Suas conexões."),
 		} {
 			data[k] = v
 		}
