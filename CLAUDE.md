@@ -10,19 +10,22 @@ Nothing keeps the old "v2" name: the command line's folder is `~/.whatsapp-mcp`,
 
 ## Site
 
-`site/` is the static landing page at https://whatsappmcp.com.br (Vercel project
-`whatsapp-mcp-site`, Root Directory `site`). The domain's DNS is on Bruno's personal Cloudflare
-account (registered at GoDaddy); `www` and the old address, `whatsapp-mcp.brorlandi.xyz`, are
-Vercel domain redirects to it that keep the path, so links already out there keep working. A
-push to `main` that changes `site/` publishes it; pushes that don't are skipped by the Ignored
-Build Step (`git diff --quiet HEAD^ HEAD -- .`). Other branches get preview deployments. A manual
-deploy runs from the repository root (`vercel deploy --prod`), not from `site/`. It covers both
-versions: the downloads point at this repository's latest release by the fixed asset names, and
+`site/` is the static landing page at https://whatsappmcp.com.br, served by the Cloudflare
+Worker `whatsapp-mcp-site` (`cloudflare/`, on Bruno's personal Cloudflare account, where the
+domain's DNS lives; registered at GoDaddy). The Worker answers the apex and `www` through zone
+routes (the DNS records are proxied, orange cloud); `www` is a 308 to the apex that keeps the
+path, and `worker.js` reproduces `site/vercel.json` (clean URLs, no trailing slash, the cache
+headers, `/changelog`). A push to `main` that changes `site/` or `cloudflare/` publishes it through
+`.github/workflows/site.yml` (also runnable by hand with `gh workflow run site.yml`; secrets
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`). The old address,
+`whatsapp-mcp.brorlandi.xyz`, still lives on the Vercel project `whatsapp-mcp-site` (Root
+Directory `site`, built by Vercel on its own from `main`), which `scripts/site-compare.sh` checks
+the Worker against. The site covers both versions: the downloads point at this repository's latest release by the fixed asset names, and
 `/servidor` is a separate page for the server project, whose links all point at
 `BrOrlandi/whatsapp-mcp-server`.
 
-`/changelog` is a temporary redirect in `site/vercel.json` to this repository's GitHub
-releases (one address for every version, no route per version). The apps and the site link only to
+`/changelog` is a temporary redirect (`site/vercel.json`, mirrored in `cloudflare/worker.js`) to
+this repository's GitHub releases (one address for every version, no route per version). The apps and the site link only to
 them (`brand.ChangelogURL`), never to the releases page, so a rename of the repository changes
 just those redirects. The updater's API and downloads still go to GitHub directly.
 
