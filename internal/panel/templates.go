@@ -162,7 +162,7 @@ focus. Hidden from screen readers, which read the name in itself, with lang. */}
 
 {{/* What a tool connected here may do, asked before the button that
 configures it, with Completo marked: the choice goes with its key. */}}
-{{define "accesspick"}}<div class="stack" style="margin-bottom:14px" role="group" aria-labelledby="ferramenta-acesso" aria-describedby="ferramenta-acesso-dica">
+{{define "accesspick"}}<div class="stack choices" role="group" aria-labelledby="ferramenta-acesso" aria-describedby="ferramenta-acesso-dica">
 <p class="field"><span class="field__label" id="ferramenta-acesso">{{t "O que esta ferramenta pode fazer"}} <span class="tip" tabindex="0" aria-describedby="tip-ferramenta-acesso"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-ferramenta-acesso">{{t "Vale para o que a ferramenta faz pelo WhatsApp MCP. Uma ferramenta que roda comandos no computador ainda alcança os arquivos dele."}}</span></span></span><span class="field__hint" id="ferramenta-acesso-dica">{{t "Dá para mudar depois, em Suas conexões."}}</span></p>
 <label class="check"><input type="radio" name="tool-access" value="full" checked><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
 <label class="check"><input type="radio" name="tool-access" value="read"><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
@@ -386,7 +386,7 @@ without one are that one button, whose question says what happens. */}}
 {{if or .Renamable .Credential}}<form class="stack" id="{{.DialogID}}-salvar" method="post" action="/conexoes/salvar"><input type="hidden" name="client" value="{{.ID}}">{{with $.ListBack}}<input type="hidden" name="back" value="{{.}}">{{end}}
 {{if .Renamable}}<div><label class="field" for="{{.DialogID}}-nome"><span class="field__label">{{t "Nome"}}</span><span class="field__hint">{{if .Credential}}{{t "Como esta conexão aparece aqui."}}{{else}}{{t "Como esta ferramenta aparece aqui. Deixe em branco para voltar ao nome original."}}{{end}}</span></label>
 <input id="{{.DialogID}}-nome" type="text" name="name" value="{{.Tool}}" maxlength="60" autocomplete="off" spellcheck="false"{{if eq .Credential "local"}} required{{end}}></div>{{end}}
-{{if .Credential}}<div class="stack" role="group" aria-labelledby="{{.DialogID}}-acesso" aria-describedby="{{.DialogID}}-acesso-dica">
+{{if .Credential}}<div class="stack choices" role="group" aria-labelledby="{{.DialogID}}-acesso" aria-describedby="{{.DialogID}}-acesso-dica">
 <p class="field"><span class="field__label" id="{{.DialogID}}-acesso">{{t "O que pode fazer"}} <span class="tip" tabindex="0" aria-describedby="{{.DialogID}}-acesso-tip"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="{{.DialogID}}-acesso-tip">{{if eq .Credential "local"}}{{t "Vale para o que a ferramenta faz pelo WhatsApp MCP. Uma ferramenta que roda comandos no computador ainda alcança os arquivos dele."}} {{end}}{{t "A mudança vale no próximo pedido. A lista de funções que a ferramenta mostra muda quando ela se conectar de novo."}}</span></span></span><span class="field__hint" id="{{.DialogID}}-acesso-dica">{{t "Vale só para esta conexão."}}</span></p>
 <label class="check"><input type="radio" name="access" value="full"{{if not .ReadOnly}} checked{{end}}><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
 <label class="check"><input type="radio" name="access" value="read"{{if .ReadOnly}} checked{{end}}><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
@@ -396,7 +396,7 @@ without one are that one button, whose question says what happens. */}}
 {{if not $.Remote}}<details class="resend"><summary>{{t "Dar uma chave própria"}}</summary>
 <form class="stack" method="post" action="/conexoes/chave-propria"{{if .Key}} data-busy="{{t "Configurando…"}}"{{end}}><input type="hidden" name="client" value="{{.ID}}">{{with $.ListBack}}<input type="hidden" name="back" value="{{.}}">{{end}}
 <p class="muted" style="margin:0">{{if eq .ID "claude-desktop"}}{{t "Feche o Claude Desktop por completo antes. O painel escreve uma chave só dele na configuração, e ele a usa quando abrir de novo."}}{{else if toolKnown .ID}}{{tf "O painel escreve uma chave só do %s na configuração dele. Depois, reinicie a ferramenta." .Tool}}{{else}}{{t "A chave aparece uma vez, para você colar na configuração da ferramenta."}}{{end}}</p>
-<div class="stack" role="group" aria-labelledby="{{.DialogID}}-novo-acesso">
+<div class="stack choices" role="group" aria-labelledby="{{.DialogID}}-novo-acesso">
 <p class="field"><span class="field__label" id="{{.DialogID}}-novo-acesso">{{t "O que pode fazer"}}</span></p>
 <label class="check"><input type="radio" name="access" value="full" checked><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
 <label class="check"><input type="radio" name="access" value="read"><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
@@ -1216,7 +1216,7 @@ it may do, or refuses. */}}
 <form class="stack" method="post" action="/oauth/authorize">
 {{range $k, $v := .Hidden}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
 <p class="muted" style="margin:0">{{tf "O nome “%s” é o que a ferramenta diz de si mesma. Só permita se foi você que acabou de conectar uma ferramenta." .Name}}{{with .Back}} {{tf "Depois de permitir, você volta para %s." .}}{{end}}</p>
-<div class="stack" role="group" aria-labelledby="permitir-acesso" aria-describedby="permitir-acesso-dica">
+<div class="stack choices" role="group" aria-labelledby="permitir-acesso" aria-describedby="permitir-acesso-dica">
 <p class="field"><span class="field__label" id="permitir-acesso">{{t "O que esta ferramenta pode fazer"}}</span><span class="field__hint" id="permitir-acesso-dica">{{t "Dá para mudar depois, em Suas conexões."}}</span></p>
 <label class="check"><input type="radio" name="access" value="full" required><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
 <label class="check"><input type="radio" name="access" value="read" required><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
@@ -1264,7 +1264,7 @@ it may do, or refuses. */}}
 <p class="muted" style="margin:0">{{t "Para ferramentas que não fazem login, como o Claude Code, o Codex, o n8n ou um script. A chave aparece uma vez só, e se ninguém a usar em 24 horas ela deixa de valer."}}</p>
 <div><label class="field" for="chave-nome"><span class="field__label">{{t "Nome"}}</span><span class="field__hint">{{t "Para você reconhecer depois, como o nome da ferramenta."}}</span></label>
 <input id="chave-nome" type="text" name="name" maxlength="60" required autocomplete="off" spellcheck="false"></div>
-<div class="stack" role="group" aria-labelledby="chave-acesso" aria-describedby="chave-acesso-dica">
+<div class="stack choices" role="group" aria-labelledby="chave-acesso" aria-describedby="chave-acesso-dica">
 <p class="field"><span class="field__label" id="chave-acesso">{{t "O que pode fazer"}}</span><span class="field__hint" id="chave-acesso-dica">{{t "Dá para mudar depois, em Suas conexões."}}</span></p>
 <label class="check"><input type="radio" name="access" value="full" checked><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
 <label class="check"><input type="radio" name="access" value="read"><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>

@@ -610,6 +610,10 @@ const extraCSS = `
 .check{display:flex;gap:12px;align-items:flex-start;cursor:pointer;line-height:1.5}
 .check input{accent-color:var(--brand-strong);width:18px;height:18px;flex:none;margin:3px 0 0}
 .check__hint{display:block;color:var(--text-soft);font-size:.88rem;margin-top:2px}
+/* A choice of radios (Completo / Só leitura) stands apart from the button
+after it: 24px, more than the 16px between its own options. */
+.choices{padding-bottom:8px}
+.flowstep>.choices{margin-bottom:16px}
 .check--inline{align-items:center;font-size:.92rem;color:var(--text-soft)}
 .check--inline input{margin:0}
 input[type=number]{font:inherit;padding:10px 12px;color:var(--text);background:var(--surface-soft);border:1px solid var(--border-strong);border-radius:var(--radius-sm)}
