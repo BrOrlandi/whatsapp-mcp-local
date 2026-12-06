@@ -28,6 +28,7 @@ func TestApp(t *testing.T) {
 	t.Run("local_state_tools", func(t *testing.T) { testLocalState(t, newApp(t, e)) })
 	t.Run("groups", func(t *testing.T) { testGroups(t, newApp(t, e)) })
 	t.Run("media_api", func(t *testing.T) { testMediaAPI(t, newApp(t, e)) })
+	t.Run("local_access", func(t *testing.T) { testLocalAccess(t, newApp(t, e)) })
 	t.Run("bridge", func(t *testing.T) { testBridge(t, e) })
 	t.Run("restart_online_event", func(t *testing.T) { testRestart(t, newApp(t, e), hooks) })
 	_ = a

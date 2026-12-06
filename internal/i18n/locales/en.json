@@ -1272,5 +1272,7 @@
  "Completo: ler, buscar, enviar e organizar": "Full: read, search, send and organise",
  "Escolha o que este aplicativo pode fazer: Completo ou Só leitura.": "Choose what this app may do: Full or Read only.",
  "Só leitura: vê e busca, mas não envia, não apaga e não mexe em grupos": "Read only: sees and searches, but does not send, delete or change groups",
- "Você pode mudar ou cortar este acesso quando quiser, no painel, em Suas conexões.": "You can change or cut off this access whenever you like, in the panel, under Your connections."
+ "Você pode mudar ou cortar este acesso quando quiser, no painel, em Suas conexões.": "You can change or cut off this access whenever you like, in the panel, under Your connections.",
+ "Feche o Claude Desktop por completo e clique em Criar a chave de novo.": "Quit Claude Desktop completely and click Create the key again.",
+ "Feche o Claude Desktop por completo antes. O painel escreve uma chave só dele na configuração, e ele a usa quando abrir de novo.": "Quit Claude Desktop completely first. The panel writes a key just for it into its settings, and it uses it when opened again."
 }

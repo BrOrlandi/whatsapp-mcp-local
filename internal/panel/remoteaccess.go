@@ -22,6 +22,11 @@ type accessPage struct {
 	Address    string
 	NewKey     string
 	NewKeyName string
+	// Connections is Suas conexões, shown here while the first page is
+	// still the setup (a server whose WhatsApp is not connected yet), with
+	// ListBack the address its forms come back to.
+	Connections []Connection
+	ListBack    string
 }
 
 func (p *Panel) registerRemoteAccess(mux httpserver.Mux) {
@@ -88,6 +93,10 @@ func (p *Panel) registerRemoteAccess(mux httpserver.Mux) {
 
 func (p *Panel) accessPage(r *http.Request, newKey, newKeyName string) accessPage {
 	s := p.snapshot(r.Context())
-	return accessPage{layout: p.layout(r, i18n.N("Chaves"), "conectar", s), Address: p.PublicURL + "/mcp",
+	pg := accessPage{layout: p.layout(r, i18n.N("Chaves"), "conectar", s), Address: p.PublicURL + "/mcp",
 		NewKey: newKey, NewKeyName: newKeyName}
+	if p.setupStep(r.Context(), s) != 0 {
+		pg.Connections, pg.ListBack = p.connections(r.Context(), p.setup(r.Context())), "/conexoes"
+	}
+	return pg
 }

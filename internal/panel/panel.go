@@ -909,7 +909,8 @@ func (p *Panel) conectar(w http.ResponseWriter, r *http.Request) (string, any) {
 		LastUse     time.Time
 		Prompts     []string
 		Newcomer    bool
-	}{p.layout(r, i18n.N("Conectar"), "conectar", s), s, set, conns, live, last, suggestedPrompts, p.newcomer(r.Context(), time.Now())}
+		ListBack    string
+	}{p.layout(r, i18n.N("Conectar"), "conectar", s), s, set, conns, live, last, suggestedPrompts, p.newcomer(r.Context(), time.Now()), ""}
 }
 
 // newcomerDays is how long the first page keeps its examples, counted from

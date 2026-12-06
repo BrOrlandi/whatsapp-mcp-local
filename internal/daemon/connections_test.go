@@ -8,6 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/public"
 )
 
 // The panel in server mode, seen from outside: /conexoes makes a key and
@@ -124,5 +127,31 @@ func TestNoConnectionsPageWithoutServerMode(t *testing.T) {
 	rec := serveAgent(d.HTTPHandler(), outsideRequest("GET", "/conexoes", "", map[string]string{"X-Forwarded-For": "", "X-Forwarded-Proto": ""}))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("/conexoes: %d", rec.Code)
+	}
+}
+
+// While the first page is still the setup (a server whose WhatsApp is not
+// connected yet), /conexoes lists the keys and logins itself, and its forms
+// come back to it: they can always be seen and cut, as in 1.9.
+func TestConnectionsBeforeTheSetupEnds(t *testing.T) {
+	d := startServerMode(t, true)
+	h := d.PublicHandler()
+	cookie := signedIn(t, h)
+	_, k, _ := public.CreateKey(context.Background(), d.primary.st, "Antes", false, time.Now())
+	hdr := map[string]string{"Cookie": cookie, "Origin": publicURL, "Sec-Fetch-Site": "same-origin"}
+	if rec := serveAgent(h, outsideRequest("GET", "/", "", hdr)); rec.Code != http.StatusSeeOther {
+		t.Skipf("the first page is not the setup here: %d", rec.Code)
+	}
+	body := serveAgent(h, outsideRequest("GET", "/conexoes", "", hdr)).Body.String()
+	if !strings.Contains(body, ">Antes<") || !strings.Contains(body, `name="back" value="/conexoes"`) {
+		t.Fatal("/conexoes does not list the key before the setup ends")
+	}
+	hdr["Content-Type"] = "application/x-www-form-urlencoded"
+	rec := serveAgent(h, outsideRequest("POST", "/conexoes/remover", url.Values{"client": {"key:" + k.ID}, "back": {"/conexoes"}}.Encode(), hdr))
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/conexoes") {
+		t.Fatalf("cutting from /conexoes: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if keys, _ := public.Keys(context.Background(), d.primary.st, time.Now()); len(keys) != 0 {
+		t.Fatalf("keys: %+v", keys)
 	}
 }

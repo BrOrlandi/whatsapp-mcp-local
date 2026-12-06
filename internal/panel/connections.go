@@ -33,6 +33,15 @@ func (c Connection) DialogID() string {
 	return "conexao-" + b.String() + "-dialog"
 }
 
+// listBack is where the list's forms come back to: the first page, or
+// /conexoes when the list was shown there.
+func listBack(r *http.Request) string {
+	if r.FormValue("back") == "/conexoes" {
+		return "/conexoes"
+	}
+	return "/"
+}
+
 // splitAccess reads a row's id as an access: its kind and id.
 func splitAccess(id string) (kind, rest string) {
 	for _, k := range []string{"local", "key", "login"} {
@@ -55,20 +64,20 @@ func cleanName(v string, n int) string {
 // saveConnection renames a row and, for an access, sets what it may do. A
 // change of level holds from the access's next request.
 func (p *Panel) saveConnection(r *http.Request) (string, error) {
-	id := r.FormValue("client")
-	back := "/#" + Connection{ID: id}.DialogID()
+	id, home := r.FormValue("client"), listBack(r)
+	back := home + "#" + Connection{ID: id}.DialogID()
 	if strings.HasPrefix(id, "client:") {
 		if _, err := p.renameConnection(r); err != nil {
 			return back, err
 		}
-		return "/#suas-conexoes", nil
+		return home + "#suas-conexoes", nil
 	}
 	kind, key := splitAccess(id)
 	if kind == "" {
-		return "/", userError{i18n.T("pedido inválido")}
+		return home, userError{i18n.T("pedido inválido")}
 	}
 	if (kind == "key" || kind == "login") && p.PublicURL == "" {
-		return "/", userError{i18n.T("o modo servidor não está ligado")}
+		return home, userError{i18n.T("o modo servidor não está ligado")}
 	}
 	ctx := r.Context()
 	name := cleanName(r.FormValue("name"), 60)
@@ -105,12 +114,12 @@ func (p *Panel) saveConnection(r *http.Request) (string, error) {
 		}
 	}
 	if err == state.ErrNoAccess {
-		return "/#suas-conexoes", userError{i18n.T("esta conexão já não existe")}
+		return home + "#suas-conexoes", userError{i18n.T("esta conexão já não existe")}
 	}
 	if err != nil {
 		return back, err
 	}
-	return "/#suas-conexoes", nil
+	return home + "#suas-conexoes", nil
 }
 
 // renameKey keeps the name a person gave a server key, apart from the one
@@ -137,7 +146,7 @@ func (p *Panel) renameKey(r *http.Request, access, id, name string) error {
 // caller on this computer touches a tool's configuration; on a server, seen
 // from outside, the row just leaves the list.
 func (p *Panel) removeConnection(r *http.Request) (string, error) {
-	id := r.FormValue("client")
+	id, home := r.FormValue("client"), listBack(r)
 	ctx, now := r.Context(), time.Now()
 	here := caller.From(ctx).Kind == caller.Local
 	var err error
@@ -145,7 +154,7 @@ func (p *Panel) removeConnection(r *http.Request) (string, error) {
 	case kind == "local":
 		k, e := p.State.LocalKey(ctx, key)
 		if e != nil || k.RevokedAt != nil {
-			return "/#suas-conexoes", userError{i18n.T("esta conexão já não existe")}
+			return home + "#suas-conexoes", userError{i18n.T("esta conexão já não existe")}
 		}
 		// The panel keeps one key per tool it configured (a new Conectar cuts
 		// the one before), so this key is the one in its configuration.
@@ -155,7 +164,7 @@ func (p *Panel) removeConnection(r *http.Request) (string, error) {
 		_ = p.State.ForgetClientUses(ctx, id)
 	case kind == "key" || kind == "login":
 		if p.PublicURL == "" {
-			return "/", userError{i18n.T("o modo servidor não está ligado")}
+			return home, userError{i18n.T("o modo servidor não está ligado")}
 		}
 		if kind == "key" {
 			err = public.RevokeKey(ctx, p.State, key, now)
@@ -163,11 +172,11 @@ func (p *Panel) removeConnection(r *http.Request) (string, error) {
 			err = p.State.RevokeConnection(ctx, key, now)
 		}
 		if err != nil {
-			return "/#suas-conexoes", userError{i18n.T("esta conexão já não existe")}
+			return home + "#suas-conexoes", userError{i18n.T("esta conexão já não existe")}
 		}
 		_ = p.State.ForgetClientUses(ctx, id)
 		_ = p.State.SetAccessLabel(ctx, id, "")
-		return "/#suas-conexoes", nil
+		return home + "#suas-conexoes", nil
 	case id == "claude-desktop" || id == "claude-code" || id == "codex" || id == "cursor":
 		if here {
 			err = p.unconfigure(r, id)
@@ -180,9 +189,9 @@ func (p *Panel) removeConnection(r *http.Request) (string, error) {
 		_ = p.State.SetSetting(ctx, clientLabel+name, "")
 	}
 	if err != nil {
-		return "/", err
+		return home, err
 	}
-	return "/", nil
+	return home, nil
 }
 
 // unconfigure takes this WhatsApp out of a tool's configuration here.
@@ -264,8 +273,14 @@ func (p *Panel) ownKey(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	ctx, id := r.Context(), r.PostFormValue("client")
 	readOnly := r.PostFormValue("access") == "read"
-	back := "/#" + Connection{ID: id}.DialogID()
+	back := listBack(r) + "#" + Connection{ID: id}.DialogID()
 	if toolTitle(id) != "" {
+		// An open Claude Desktop writes its configuration back as it was
+		// when it closes, and the key would be lost.
+		if id == "claude-desktop" && desktopRunning() {
+			http.Redirect(w, r, withError(back, i18n.T("Feche o Claude Desktop por completo e clique em Criar a chave de novo.")), http.StatusSeeOther)
+			return
+		}
 		if _, err := p.configureTool(ctx, id, readOnly, false, false); err != nil {
 			msg := err.Error()
 			var conflict errConflict

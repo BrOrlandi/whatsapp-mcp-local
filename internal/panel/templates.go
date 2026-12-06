@@ -347,6 +347,77 @@ key, made in Conexões, which opens beside these steps. */}}
 </div></section>
 {{end}}
 
+{{/* Suas conexões: the first page's list, and, on a server whose first
+page is still the setup, /conexoes's, so keys and logins can always be
+seen, changed and cut. */}}
+{{define "connectionlist"}}<section class="card" id="suas-conexoes">
+<div class="card__head"><h2>{{t "Suas conexões"}}</h2>{{if .Connections}}<a class="btn btn--ghost btn--small" href="/conectar">{{t "Nova conexão"}}</a>{{end}}</div>
+<div class="card__body">
+{{if .Connections}}
+<ul class="rows">
+{{range $i, $c := .Connections}}{{if .FirstBare}}</ul>
+<p class="rows__subtitle">{{if $.ServerMode}}{{t "Neste servidor"}}{{else}}{{t "Neste computador"}}{{end}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-sem-chave"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-sem-chave">{{t "Ferramentas que usam o WhatsApp sem uma chave própria, como todas as conectadas antes desta versão. Elas têm acesso completo. Em Gerenciar, você pode dar a uma delas uma chave própria e escolher o que ela pode fazer."}}</span></span></p>
+<ul class="rows">{{end}}<li class="row{{if not .Live}} row--waiting{{end}}">
+{{if .Mark}}<span class="tool-mark tool-mark--logo" aria-hidden="true">{{toolmark .Mark}}</span>{{else}}<span class="tool-mark" aria-hidden="true">{{initial .Tool}}</span>{{end}}
+<span class="row__main"><span class="row__title">{{.Tool}}</span>
+<span class="row__meta">{{.Summary}}{{with .Version}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-versao-{{$i}}"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-versao-{{$i}}">{{$c.Tool}} {{.}}</span></span>{{end}}</span></span>
+{{if .Expired}}<span class="pill pill--warn">{{t "Expirada"}}</span>{{else if .Live}}<span class="pill pill--ok">{{t "Conectada"}}</span>{{else if .Configured}}<span class="pill pill--warn">{{t "Aguardando"}}</span>{{end}}
+<a class="btn btn--ghost btn--small" href="#{{.DialogID}}" aria-label="{{tf "Gerenciar %s" .Tool}}">{{t "Gerenciar"}}</a>
+</li>{{end}}
+</ul>
+<p class="muted">{{if .ServerMode}}{{t "Todas usam a mesma sessão do WhatsApp neste servidor. Desconectar uma não mexe nas outras."}}{{else}}{{t "Todas usam a mesma sessão do WhatsApp neste computador. Desconectar uma não mexe nas outras."}}{{end}}</p>
+{{else}}
+<div class="empty"><p class="empty__title">{{t "Nenhuma ferramenta de IA conectada ainda"}}</p>
+<p class="muted">{{t "Clique no botão acima, escolha onde você vai usar e siga o passo a passo. Leva menos de um minuto."}}</p></div>
+{{end}}
+</div></section>
+
+{{/* One dialog per connection, the same for every kind: the name, what it
+may do (an access only), the tools that used it, and the red button on its
+own, asking once more before it acts (without a script, it acts at once:
+the dialog was the step). Cutting an access and disconnecting a tool
+without one are that one button, whose question says what happens. */}}
+{{range $i, $c := .Connections}}
+<div class="overlay" id="{{.DialogID}}" role="dialog" aria-modal="true" aria-labelledby="{{.DialogID}}-titulo" data-modal>
+<div class="dialog">
+<div class="dialog__head"><h2 id="{{.DialogID}}-titulo">{{.Tool}}</h2><a class="dialog__close" href="#suas-conexoes" aria-label="{{t "Fechar"}}">&times;</a></div>
+<div class="dialog__body stack">
+{{if eq $.ErrorIn .DialogID}}<p class="alert" role="alert">{{$.DialogError}}</p>{{end}}
+{{if or .Renamable .Credential}}<form class="stack" id="{{.DialogID}}-salvar" method="post" action="/conexoes/salvar"><input type="hidden" name="client" value="{{.ID}}">{{with $.ListBack}}<input type="hidden" name="back" value="{{.}}">{{end}}
+{{if .Renamable}}<div><label class="field" for="{{.DialogID}}-nome"><span class="field__label">{{t "Nome"}}</span><span class="field__hint">{{if .Credential}}{{t "Como esta conexão aparece aqui."}}{{else}}{{t "Como esta ferramenta aparece aqui. Deixe em branco para voltar ao nome original."}}{{end}}</span></label>
+<input id="{{.DialogID}}-nome" type="text" name="name" value="{{.Tool}}" maxlength="60" autocomplete="off" spellcheck="false"{{if eq .Credential "local"}} required{{end}}></div>{{end}}
+{{if .Credential}}<div class="stack" role="group" aria-labelledby="{{.DialogID}}-acesso" aria-describedby="{{.DialogID}}-acesso-dica">
+<p class="field"><span class="field__label" id="{{.DialogID}}-acesso">{{t "O que pode fazer"}} <span class="tip" tabindex="0" aria-describedby="{{.DialogID}}-acesso-tip"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="{{.DialogID}}-acesso-tip">{{if eq .Credential "local"}}{{t "Vale para o que a ferramenta faz pelo WhatsApp MCP. Uma ferramenta que roda comandos no computador ainda alcança os arquivos dele."}} {{end}}{{t "A mudança vale no próximo pedido. A lista de funções que a ferramenta mostra muda quando ela se conectar de novo."}}</span></span></span><span class="field__hint" id="{{.DialogID}}-acesso-dica">{{t "Vale só para esta conexão."}}</span></p>
+<label class="check"><input type="radio" name="access" value="full"{{if not .ReadOnly}} checked{{end}}><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
+<label class="check"><input type="radio" name="access" value="read"{{if .ReadOnly}} checked{{end}}><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
+</div>{{end}}
+</form>{{end}}
+{{if not .Credential}}<p class="muted">{{t "Esta ferramenta usa o WhatsApp sem uma chave própria, com acesso completo."}}</p>
+{{if not $.Remote}}<details class="resend"><summary>{{t "Dar uma chave própria"}}</summary>
+<form class="stack" method="post" action="/conexoes/chave-propria"{{if .Key}} data-busy="{{t "Configurando…"}}"{{end}}><input type="hidden" name="client" value="{{.ID}}">{{with $.ListBack}}<input type="hidden" name="back" value="{{.}}">{{end}}
+<p class="muted" style="margin:0">{{if eq .ID "claude-desktop"}}{{t "Feche o Claude Desktop por completo antes. O painel escreve uma chave só dele na configuração, e ele a usa quando abrir de novo."}}{{else if toolKnown .ID}}{{tf "O painel escreve uma chave só do %s na configuração dele. Depois, reinicie a ferramenta." .Tool}}{{else}}{{t "A chave aparece uma vez, para você colar na configuração da ferramenta."}}{{end}}</p>
+<div class="stack" role="group" aria-labelledby="{{.DialogID}}-novo-acesso">
+<p class="field"><span class="field__label" id="{{.DialogID}}-novo-acesso">{{t "O que pode fazer"}}</span></p>
+<label class="check"><input type="radio" name="access" value="full" checked><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
+<label class="check"><input type="radio" name="access" value="read"><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
+</div>
+<div class="actions"><button class="btn btn--ghost btn--small" type="submit">{{t "Criar a chave"}}</button></div>
+</form></details>{{end}}{{end}}
+{{if .Users}}<p class="muted">{{t "Usada por:"}} {{join .Users ", "}}</p>{{end}}
+<form id="{{.DialogID}}-remover" method="post" action="/conexoes/remover" data-busy="{{if .Credential}}{{t "Cortando o acesso…"}}{{else}}{{t "Desconectando…"}}{{end}}"><input type="hidden" name="client" value="{{.ID}}">{{with $.ListBack}}<input type="hidden" name="back" value="{{.}}">{{end}}</form>
+<div class="dialog__actions"><button class="btn btn--danger" type="submit" form="{{.DialogID}}-remover" data-confirm="#{{.DialogID}}-confirmar">{{if .Credential}}{{t "Cortar acesso"}}{{else}}{{t "Desconectar"}}{{end}}</button><span class="actions actions--end"><a class="btn btn--quiet" href="#suas-conexoes">{{if or .Renamable .Credential}}{{t "Cancelar"}}{{else}}{{t "Fechar"}}{{end}}</a>{{if or .Renamable .Credential}}<button class="btn" type="submit" form="{{.DialogID}}-salvar">{{t "Salvar"}}</button>{{end}}</span></div>
+<div class="confirm" role="group" aria-labelledby="{{.DialogID}}-confirmar-titulo" id="{{.DialogID}}-confirmar" hidden>
+{{if .Credential}}<p class="confirm__title" id="{{.DialogID}}-confirmar-titulo">{{t "Cortar o acesso?"}}</p>
+<p class="confirm__text">{{if eq .Credential "local"}}{{if .Key}}{{if eq .Key "claude-desktop"}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora, e a configuração do WhatsApp sai dele (com uma cópia do arquivo guardada ao lado)." .Tool}}{{else if or (eq .Key "claude-code") (eq .Key "codex") (eq .Key "cursor")}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora, e a configuração do WhatsApp sai dele." .Tool}}{{else}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora." .Tool}}{{end}}{{else}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora." .Tool}}{{end}}{{else}}{{t "A ferramenta para de usar o seu WhatsApp na hora. Para voltar, ela precisa entrar de novo ou de uma chave nova."}}{{end}} {{t "As suas outras conexões continuam funcionando normalmente."}}</p>
+<span class="actions actions--end"><button class="btn btn--quiet" type="button" data-confirm-no>{{t "Não cortar"}}</button><button class="btn btn--danger" type="submit" form="{{.DialogID}}-remover">{{t "Cortar mesmo"}}</button></span>
+{{else}}<p class="confirm__title" id="{{.DialogID}}-confirmar-titulo">{{t "Desconectar esta ferramenta?"}}</p>
+<p class="confirm__text">{{if .Configured}}{{if eq .Key "claude-desktop"}}{{tf "A configuração do WhatsApp é removida do <strong>%s</strong> (com uma cópia do arquivo guardada ao lado). Ele perde o acesso quando for reiniciado." .Tool}}{{else}}{{tf "A configuração do WhatsApp é removida do <strong>%s</strong>. Ele perde o acesso quando for reiniciado." .Tool}}{{end}}{{else}}{{tf "O <strong>%s</strong> sai desta lista. Se ele ainda tiver a configuração, volta a aparecer quando usar o WhatsApp de novo: remova-a na própria ferramenta." .Tool}}{{end}} {{t "As suas outras conexões continuam funcionando normalmente."}}</p>
+<span class="actions actions--end"><button class="btn btn--quiet" type="button" data-confirm-no>{{t "Não desconectar"}}</button><button class="btn btn--danger" type="submit" form="{{.DialogID}}-remover">{{t "Desconectar mesmo"}}</button></span>
+{{end}}</div>
+</div></div></div>
+{{end}}
+{{end}}
+
 {{define "conectar"}}{{template "head" .}}{{template "nav" .}}
 <h1>{{t "Seu WhatsApp nas suas ferramentas de IA"}}</h1>
 <p class="lead">{{t "Aqui você vê se está tudo funcionando e liga o seu WhatsApp a uma ferramenta de inteligência artificial que aceite MCP, como o Claude, o Codex ou a que você usar."}}</p>
@@ -386,27 +457,7 @@ key, made in Conexões, which opens beside these steps. */}}
 
 <div class="hero"><a class="btn btn--big" href="/conectar">{{t "Conectar ferramenta de IA ao MCP"}}</a></div>
 
-<section class="card" id="suas-conexoes">
-<div class="card__head"><h2>{{t "Suas conexões"}}</h2>{{if .Connections}}<a class="btn btn--ghost btn--small" href="/conectar">{{t "Nova conexão"}}</a>{{end}}</div>
-<div class="card__body">
-{{if .Connections}}
-<ul class="rows">
-{{range $i, $c := .Connections}}{{if .FirstBare}}</ul>
-<p class="rows__subtitle">{{if $.ServerMode}}{{t "Neste servidor"}}{{else}}{{t "Neste computador"}}{{end}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-sem-chave"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-sem-chave">{{t "Ferramentas que usam o WhatsApp sem uma chave própria, como todas as conectadas antes desta versão. Elas têm acesso completo. Em Gerenciar, você pode dar a uma delas uma chave própria e escolher o que ela pode fazer."}}</span></span></p>
-<ul class="rows">{{end}}<li class="row{{if not .Live}} row--waiting{{end}}">
-{{if .Mark}}<span class="tool-mark tool-mark--logo" aria-hidden="true">{{toolmark .Mark}}</span>{{else}}<span class="tool-mark" aria-hidden="true">{{initial .Tool}}</span>{{end}}
-<span class="row__main"><span class="row__title">{{.Tool}}</span>
-<span class="row__meta">{{.Summary}}{{with .Version}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-versao-{{$i}}"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-versao-{{$i}}">{{$c.Tool}} {{.}}</span></span>{{end}}</span></span>
-{{if .Expired}}<span class="pill pill--warn">{{t "Expirada"}}</span>{{else if .Live}}<span class="pill pill--ok">{{t "Conectada"}}</span>{{else if .Configured}}<span class="pill pill--warn">{{t "Aguardando"}}</span>{{end}}
-<a class="btn btn--ghost btn--small" href="#{{.DialogID}}" aria-label="{{tf "Gerenciar %s" .Tool}}">{{t "Gerenciar"}}</a>
-</li>{{end}}
-</ul>
-<p class="muted">{{if .ServerMode}}{{t "Todas usam a mesma sessão do WhatsApp neste servidor. Desconectar uma não mexe nas outras."}}{{else}}{{t "Todas usam a mesma sessão do WhatsApp neste computador. Desconectar uma não mexe nas outras."}}{{end}}</p>
-{{else}}
-<div class="empty"><p class="empty__title">{{t "Nenhuma ferramenta de IA conectada ainda"}}</p>
-<p class="muted">{{t "Clique no botão acima, escolha onde você vai usar e siga o passo a passo. Leva menos de um minuto."}}</p></div>
-{{end}}
-</div></section>
+{{template "connectionlist" .}}
 
 {{/* The first days only: after that the examples live in Ajuda. */}}
 {{if and .LiveCount .Newcomer}}
@@ -421,50 +472,6 @@ key, made in Conexões, which opens beside these steps. */}}
 </div></section>
 {{end}}
 
-{{/* One dialog per connection, the same for every kind: the name, what it
-may do (an access only), the tools that used it, and the red button on its
-own, asking once more before it acts (without a script, it acts at once:
-the dialog was the step). Cutting an access and disconnecting a tool
-without one are that one button, whose question says what happens. */}}
-{{range $i, $c := .Connections}}
-<div class="overlay" id="{{.DialogID}}" role="dialog" aria-modal="true" aria-labelledby="{{.DialogID}}-titulo" data-modal>
-<div class="dialog">
-<div class="dialog__head"><h2 id="{{.DialogID}}-titulo">{{.Tool}}</h2><a class="dialog__close" href="#suas-conexoes" aria-label="{{t "Fechar"}}">&times;</a></div>
-<div class="dialog__body stack">
-{{if eq $.ErrorIn .DialogID}}<p class="alert" role="alert">{{$.DialogError}}</p>{{end}}
-{{if or .Renamable .Credential}}<form class="stack" id="{{.DialogID}}-salvar" method="post" action="/conexoes/salvar"><input type="hidden" name="client" value="{{.ID}}">
-{{if .Renamable}}<div><label class="field" for="{{.DialogID}}-nome"><span class="field__label">{{t "Nome"}}</span><span class="field__hint">{{if .Credential}}{{t "Como esta conexão aparece aqui."}}{{else}}{{t "Como esta ferramenta aparece aqui. Deixe em branco para voltar ao nome original."}}{{end}}</span></label>
-<input id="{{.DialogID}}-nome" type="text" name="name" value="{{.Tool}}" maxlength="60" autocomplete="off" spellcheck="false"{{if eq .Credential "local"}} required{{end}}></div>{{end}}
-{{if .Credential}}<div class="stack" role="group" aria-labelledby="{{.DialogID}}-acesso" aria-describedby="{{.DialogID}}-acesso-dica">
-<p class="field"><span class="field__label" id="{{.DialogID}}-acesso">{{t "O que pode fazer"}} <span class="tip" tabindex="0" aria-describedby="{{.DialogID}}-acesso-tip"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="{{.DialogID}}-acesso-tip">{{if eq .Credential "local"}}{{t "Vale para o que a ferramenta faz pelo WhatsApp MCP. Uma ferramenta que roda comandos no computador ainda alcança os arquivos dele."}} {{end}}{{t "A mudança vale no próximo pedido. A lista de funções que a ferramenta mostra muda quando ela se conectar de novo."}}</span></span></span><span class="field__hint" id="{{.DialogID}}-acesso-dica">{{t "Vale só para esta conexão."}}</span></p>
-<label class="check"><input type="radio" name="access" value="full"{{if not .ReadOnly}} checked{{end}}><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
-<label class="check"><input type="radio" name="access" value="read"{{if .ReadOnly}} checked{{end}}><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
-</div>{{end}}
-</form>{{end}}
-{{if not .Credential}}<p class="muted">{{t "Esta ferramenta usa o WhatsApp sem uma chave própria, com acesso completo."}}</p>
-{{if not $.Remote}}<details class="resend"><summary>{{t "Dar uma chave própria"}}</summary>
-<form class="stack" method="post" action="/conexoes/chave-propria"{{if .Key}} data-busy="{{t "Configurando…"}}"{{end}}><input type="hidden" name="client" value="{{.ID}}">
-<p class="muted" style="margin:0">{{if toolKnown .ID}}{{tf "O painel escreve uma chave só do %s na configuração dele. Depois, reinicie a ferramenta." .Tool}}{{else}}{{t "A chave aparece uma vez, para você colar na configuração da ferramenta."}}{{end}}</p>
-<div class="stack" role="group" aria-labelledby="{{.DialogID}}-novo-acesso">
-<p class="field"><span class="field__label" id="{{.DialogID}}-novo-acesso">{{t "O que pode fazer"}}</span></p>
-<label class="check"><input type="radio" name="access" value="full" checked><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
-<label class="check"><input type="radio" name="access" value="read"><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
-</div>
-<div class="actions"><button class="btn btn--ghost btn--small" type="submit">{{t "Criar a chave"}}</button></div>
-</form></details>{{end}}{{end}}
-{{if .Users}}<p class="muted">{{t "Usada por:"}} {{join .Users ", "}}</p>{{end}}
-<form id="{{.DialogID}}-remover" method="post" action="/conexoes/remover" data-busy="{{if .Credential}}{{t "Cortando o acesso…"}}{{else}}{{t "Desconectando…"}}{{end}}"><input type="hidden" name="client" value="{{.ID}}"></form>
-<div class="dialog__actions"><button class="btn btn--danger" type="submit" form="{{.DialogID}}-remover" data-confirm="#{{.DialogID}}-confirmar">{{if .Credential}}{{t "Cortar acesso"}}{{else}}{{t "Desconectar"}}{{end}}</button><span class="actions actions--end"><a class="btn btn--quiet" href="#suas-conexoes">{{if or .Renamable .Credential}}{{t "Cancelar"}}{{else}}{{t "Fechar"}}{{end}}</a>{{if or .Renamable .Credential}}<button class="btn" type="submit" form="{{.DialogID}}-salvar">{{t "Salvar"}}</button>{{end}}</span></div>
-<div class="confirm" role="group" aria-labelledby="{{.DialogID}}-confirmar-titulo" id="{{.DialogID}}-confirmar" hidden>
-{{if .Credential}}<p class="confirm__title" id="{{.DialogID}}-confirmar-titulo">{{t "Cortar o acesso?"}}</p>
-<p class="confirm__text">{{if eq .Credential "local"}}{{if .Key}}{{if eq .Key "claude-desktop"}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora, e a configuração do WhatsApp sai dele (com uma cópia do arquivo guardada ao lado)." .Tool}}{{else if or (eq .Key "claude-code") (eq .Key "codex") (eq .Key "cursor")}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora, e a configuração do WhatsApp sai dele." .Tool}}{{else}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora." .Tool}}{{end}}{{else}}{{tf "O <strong>%s</strong> para de usar o seu WhatsApp na hora." .Tool}}{{end}}{{else}}{{t "A ferramenta para de usar o seu WhatsApp na hora. Para voltar, ela precisa entrar de novo ou de uma chave nova."}}{{end}} {{t "As suas outras conexões continuam funcionando normalmente."}}</p>
-<span class="actions actions--end"><button class="btn btn--quiet" type="button" data-confirm-no>{{t "Não cortar"}}</button><button class="btn btn--danger" type="submit" form="{{.DialogID}}-remover">{{t "Cortar mesmo"}}</button></span>
-{{else}}<p class="confirm__title" id="{{.DialogID}}-confirmar-titulo">{{t "Desconectar esta ferramenta?"}}</p>
-<p class="confirm__text">{{if .Configured}}{{if eq .Key "claude-desktop"}}{{tf "A configuração do WhatsApp é removida do <strong>%s</strong> (com uma cópia do arquivo guardada ao lado). Ele perde o acesso quando for reiniciado." .Tool}}{{else}}{{tf "A configuração do WhatsApp é removida do <strong>%s</strong>. Ele perde o acesso quando for reiniciado." .Tool}}{{end}}{{else}}{{tf "O <strong>%s</strong> sai desta lista. Se ele ainda tiver a configuração, volta a aparecer quando usar o WhatsApp de novo: remova-a na própria ferramenta." .Tool}}{{end}} {{t "As suas outras conexões continuam funcionando normalmente."}}</p>
-<span class="actions actions--end"><button class="btn btn--quiet" type="button" data-confirm-no>{{t "Não desconectar"}}</button><button class="btn btn--danger" type="submit" form="{{.DialogID}}-remover">{{t "Desconectar mesmo"}}</button></span>
-{{end}}</div>
-</div></div></div>
-{{end}}
 {{template "foot" .}}{{end}}
 
 {{define "whatsapp"}}{{template "head" .}}{{template "nav" .}}
@@ -1191,8 +1198,9 @@ configure: shown this one time, with where it goes. */}}
 </ol>
 <div class="actions"><a class="btn btn--small" href="/#suas-conexoes">{{t "Finalizar"}}</a></div>
 </div>{{else}}<p class="muted">{{tf "Cole o endereço %s no conector do Claude ou do ChatGPT para entrar com a senha do painel. Para ferramentas que não fazem login, crie uma chave." .Address}}</p>
-<p class="muted" style="margin:0"><a href="/#suas-conexoes">{{t "Ver as suas conexões"}}</a></p>{{end}}
+{{if not .ListBack}}<p class="muted" style="margin:0"><a href="/#suas-conexoes">{{t "Ver as suas conexões"}}</a></p>{{end}}{{end}}
 </div></section>
+{{if .ListBack}}{{template "connectionlist" .}}{{end}}
 
 <div class="overlay" id="chave-dialog" role="dialog" aria-modal="true" aria-labelledby="chave-dialog-titulo" data-modal>
 <div class="dialog">
