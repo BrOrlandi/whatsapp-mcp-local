@@ -73,9 +73,9 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   nada novo. Obrigado, @marcus-06 (#17).
 - **Marcar uma conversa como não lida.** Uma ferramenta nova,
   `mark_chat_unread`, faz o mesmo que *Marcar como não lida* no celular: a
-  conversa aparece como não lida nos seus aparelhos. Só muda como ela aparece
-  para você; nada é enviado e a outra pessoa não vê nada. Para desfazer, peça
-  para marcar como lida. Obrigado, @PedroPCardoso (#2).
+  conversa aparece como não lida no WhatsApp, também no celular. Só muda como
+  ela aparece para você; nada é enviado e a outra pessoa não vê nada. Para
+  desfazer, peça para marcar como lida. Obrigado, @PedroPCardoso (#2).
 - **Feedback e sugestões.** Um card novo em Configurações abre um e-mail
   para suporte@whatsappmcp.com.br, já com o assunto, para contar o que você
   achou do app (*Enviar feedback*) ou pedir algo que ele ainda não faz
