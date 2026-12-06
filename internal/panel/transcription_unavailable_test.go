@@ -19,6 +19,7 @@ func settingsWith(t *testing.T, local localasr.Status) string {
 		ASR         transcriptionView
 		Total       int
 		Corrected   int
+		Access      accessCard
 	}{layout: layout{Title: "Configurações", Active: "configuracoes", App: true}, Local: local, ASR: transcriptionView{Mode: localasr.ModeLocal}}); err != nil {
 		t.Fatal(err)
 	}

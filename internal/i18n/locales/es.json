@@ -1275,5 +1275,21 @@
  "o Grok Build não parece estar instalado": "Grok Build no parece estar instalado",
  "No seu computador, abra o arquivo abaixo, que o Grok Build também abre pelas configurações de MCP dele, e cole o texto, trocando %s pela chave que você criou. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto.": "En tu computadora, abre el archivo de abajo, que Grok Build también abre desde su configuración de MCP, y pega el texto, cambiando %s por la clave que creaste. Si ya hay otros servidores en el archivo, agrega solo el fragmento <code>\"%s\"</code> dentro de <code>mcpServers</code>, sin borrar el resto.",
  "O Grok Build é o antigo Cursor. A configuração vai para o mesmo arquivo de antes (~/.cursor/mcp.json), que o Grok Build lê, no app e no terminal.": "Grok Build es el antiguo Cursor. La configuración va al mismo archivo de antes (~/.cursor/mcp.json), que Grok Build lee, en la app y en la terminal.",
- "O app de IA para programar da xAI.": "La app de IA para programar de xAI."
+ "O app de IA para programar da xAI.": "La app de IA para programar de xAI.",
+ "Escolha o que esta ferramenta pode fazer: Completo ou Só leitura.": "Elige qué puede hacer esta herramienta: Completo o Solo lectura.",
+ "Esta opção é do app no computador.": "Esta opción es de la app en la computadora.",
+ "Este pedido de acesso não é válido. Volte para a ferramenta e conecte de novo.": "Este pedido de acceso no es válido. Vuelve a la herramienta y conéctala de nuevo.",
+ "Permitir acesso": "Permitir acceso",
+ "<strong>%s</strong> quer usar o seu WhatsApp neste computador.": "<strong>%s</strong> quiere usar tu WhatsApp en esta computadora.",
+ "Acesso das ferramentas": "Acceso de las herramientas",
+ "Antes de ligar": "Antes de activar",
+ "Dar uma chave": "Dar una clave",
+ "Depois de permitir, você volta para %s.": "Después de permitir, vuelves a %s.",
+ "Desligado, qualquer ferramenta de IA deste computador que se conectar usa o seu WhatsApp com acesso completo, como sempre.": "Desactivado, cualquier herramienta de IA de esta computadora que se conecte usa tu WhatsApp con acceso completo, como siempre.",
+ "Estas ferramentas usam o WhatsApp sem uma chave própria. Com a opção ligada, as que fazem login vão pedir permissão; as outras param até ganhar uma chave. Dê uma chave a cada uma que você quer manter funcionando.": "Estas herramientas usan WhatsApp sin una clave propia. Con la opción activada, las que inician sesión van a pedir permiso; las otras se detienen hasta recibir una clave. Dale una clave a cada una que quieras mantener funcionando.",
+ "Ligar": "Activar",
+ "O nome “%s” é o que a ferramenta diz de si mesma. Só permita se foi você que acabou de conectar uma ferramenta.": "El nombre “%s” es lo que la herramienta dice de sí misma. Permite solo si fuiste tú quien acaba de conectar una herramienta.",
+ "Pedir permissão para novas ferramentas": "Pedir permiso para herramientas nuevas",
+ "Uma ferramenta nova só usa o seu WhatsApp depois que você permitir. As que já têm chave própria continuam funcionando.": "Una herramienta nueva solo usa tu WhatsApp después de que la permitas. Las que ya tienen clave propia siguen funcionando.",
+ "Vale para as ferramentas que fazem login, como o Claude Code e o Codex: elas abrem uma página deste computador, no navegador, para você permitir e escolher o que podem fazer. O Claude Desktop e as que não fazem login precisam de uma chave própria, que o painel dá em Suas conexões. Tudo acontece neste computador, sem passar pela internet.": "Vale para las herramientas que inician sesión, como Claude Code y Codex: abren una página de esta computadora, en el navegador, para que las permitas y elijas qué pueden hacer. Claude Desktop y las que no inician sesión necesitan una clave propia, que el panel da en Tus conexiones. Todo pasa en esta computadora, sin pasar por internet."
 }

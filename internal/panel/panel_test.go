@@ -156,6 +156,7 @@ func TestSettingsOnTheCommandLine(t *testing.T) {
 		ASR         transcriptionView
 		Total       int
 		Corrected   int
+		Access      accessCard
 	}{layout: layout{Title: "Configurações", Active: "configuracoes"}, PortChanged: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +190,7 @@ func TestWebhooksCardOpensADialog(t *testing.T) {
 			ASR         transcriptionView
 			Total       int
 			Corrected   int
+			Access      accessCard
 		}{layout: l}); err != nil {
 			t.Fatal(err)
 		}
@@ -428,6 +430,7 @@ func TestSettingsOnAServer(t *testing.T) {
 			ASR         transcriptionView
 			Total       int
 			Corrected   int
+			Access      accessCard
 		}{layout: l}); err != nil {
 			t.Fatal(err)
 		}
@@ -504,6 +507,7 @@ func TestUpdateCardOnTheComputer(t *testing.T) {
 			ASR         transcriptionView
 			Total       int
 			Corrected   int
+			Access      accessCard
 		}{layout: l}); err != nil {
 			t.Fatal(err)
 		}
@@ -542,6 +546,7 @@ func TestLogsDialog(t *testing.T) {
 			ASR         transcriptionView
 			Total       int
 			Corrected   int
+			Access      accessCard
 		}{layout: layout{Title: "Configurações", Active: "configuracoes", SupportEmail: email}}); err != nil {
 			t.Fatal(err)
 		}

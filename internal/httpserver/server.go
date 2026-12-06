@@ -37,6 +37,26 @@ type Options struct {
 	// when it is shaped like a local key, valid when that key is live
 	// (localkey.Checker.Check). Nil when there are no local keys.
 	LocalKey func(ctx context.Context, bearer string) (who caller.Caller, found, valid bool)
+	// AskPermission reports whether a tool here without a key of its own
+	// must sign in first ("Pedir permissão para novas ferramentas"); its
+	// 401 then points at ResourceMetadata, where the sign-in starts.
+	AskPermission    func(ctx context.Context) bool
+	ResourceMetadata func(r *http.Request) string
+}
+
+// asking reports whether the request's tool must sign in first.
+func (o Options) asking(r *http.Request) bool {
+	return o.AskPermission != nil && o.AskPermission(r.Context())
+}
+
+// challenge is the WWW-Authenticate of a refused local request: with
+// "Pedir permissão" on, where an OAuth client starts its sign-in.
+func (o Options) challenge(w http.ResponseWriter, r *http.Request) {
+	if o.asking(r) && o.ResourceMetadata != nil {
+		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+o.ResourceMetadata(r)+`"`)
+		return
+	}
+	w.Header().Set("WWW-Authenticate", `Bearer realm="whatsapp-mcp-local"`)
 }
 
 // localCaller settles who a request on the local listener is, before the
@@ -44,9 +64,11 @@ type Options struct {
 // the caller that key's tool, with what it may do, and stands for the old
 // token too; a local key that was cut, or is unknown, is refused; anything
 // else keeps the rule from before local keys: the old token, when one is
-// set. A caller from the public listener passes unchanged: its key or
-// login was checked there. ok is false when the request is refused.
-func (o Options) localCaller(r *http.Request) (*http.Request, bool) {
+// set. With "Pedir permissão" on (tools only, not the health report), a
+// tool without a key or the old token is refused too. A caller from the
+// public listener passes unchanged: its key or login was checked there. ok
+// is false when the request is refused.
+func (o Options) localCaller(r *http.Request, tool bool) (*http.Request, bool) {
 	who := caller.From(r.Context())
 	if who.Kind != caller.Local || who.Window {
 		return r, true
@@ -61,7 +83,10 @@ func (o Options) localCaller(r *http.Request) (*http.Request, bool) {
 			return r.WithContext(caller.With(r.Context(), key)), true
 		}
 	}
-	if o.Token != "" && !validToken(r, o.Token) {
+	if o.Token != "" {
+		return r, validToken(r, o.Token)
+	}
+	if tool && o.asking(r) {
 		return r, false
 	}
 	return r, true
@@ -107,10 +132,10 @@ func RoutesWithPatterns(server *mcp.Server, opts Options) (*http.ServeMux, []str
 		}
 		// The token and the local keys are the local listener's; on the
 		// public address the caller was already checked by its key or login.
-		r, ok := opts.localCaller(r)
+		r, ok := opts.localCaller(r, true)
 		if !ok {
 			server.Diag().Event("mcp", "token_refused", map[string]any{"user_agent": truncate(r.UserAgent(), 80)})
-			w.Header().Set("WWW-Authenticate", `Bearer realm="whatsapp-mcp-local"`)
+			opts.challenge(w, r)
 			http.Error(w, "missing or wrong bearer token", http.StatusUnauthorized)
 			return
 		}
@@ -150,9 +175,9 @@ func RoutesWithPatterns(server *mcp.Server, opts Options) (*http.ServeMux, []str
 	// one-time address a send handed it, whose secret is the credential.
 	mux.HandleFunc("POST "+mcp.UploadPath, func(w http.ResponseWriter, r *http.Request) {
 		// Errors here are JSON, like every other answer of the upload.
-		r, ok := opts.localCaller(r)
+		r, ok := opts.localCaller(r, true)
 		if !ok {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="whatsapp-mcp-local"`)
+			opts.challenge(w, r)
 			uploadError(w, http.StatusUnauthorized, "missing or wrong bearer token")
 			return
 		}
@@ -173,7 +198,7 @@ func RoutesWithPatterns(server *mcp.Server, opts Options) (*http.ServeMux, []str
 			http.Error(w, "this connection does not reach the health report", http.StatusForbidden)
 			return
 		}
-		r, ok := opts.localCaller(r)
+		r, ok := opts.localCaller(r, false)
 		if !ok {
 			http.Error(w, "missing or wrong bearer token", http.StatusUnauthorized)
 			return

@@ -141,3 +141,8 @@ func TestLocalAndServerKeysStayOnTheirListener(t *testing.T) {
 		t.Fatalf("a server key on the local listener: %d, %d tools of %d", code, n, all)
 	}
 }
+
+func localkeyCreate(d *Daemon, name string, readOnly bool) (string, any, error) {
+	k, s, err := localkey.Create(context.Background(), d.Primary().st, name, "", readOnly, time.Now())
+	return k, s, err
+}

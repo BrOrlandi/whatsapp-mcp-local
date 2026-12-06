@@ -112,6 +112,11 @@ func TestThePublicListenerFailsClosed(t *testing.T) {
 		if classified && access == caller.Open || own && strings.HasPrefix(pattern, "GET ") {
 			continue
 		}
+		// The local sign-in's paths are the public listener's own OAuth
+		// there, answered before the routes (its own tests cover them).
+		if _, path := concrete(pattern); strings.HasPrefix(path, "/.well-known/oauth-") || strings.HasPrefix(path, "/oauth/") {
+			continue
+		}
 		method, path := concrete(pattern)
 		for _, hdr := range wrong {
 			rec := httptest.NewRecorder()
@@ -182,6 +187,10 @@ func TestASignedInPanelOnThePublicListener(t *testing.T) {
 			continue
 		}
 		method, path := concrete(pattern)
+		// The public listener's own OAuth answers these paths there.
+		if strings.HasPrefix(path, "/.well-known/oauth-") || strings.HasPrefix(path, "/oauth/") {
+			continue
+		}
 		if rec := page(method, path, nil); rec.Code != http.StatusForbidden {
 			t.Errorf("%s answered %d to a panel session", pattern, rec.Code)
 		}

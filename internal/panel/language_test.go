@@ -139,6 +139,7 @@ func TestLanguagePickers(t *testing.T) {
 		ASR         transcriptionView
 		Total       int
 		Corrected   int
+		Access      accessCard
 	}{layout: layout{Title: "Configurações", Active: "configuracoes", Language: "es"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -220,6 +221,7 @@ func TestLanguageChangeKeepsThePageStill(t *testing.T) {
 		ASR         transcriptionView
 		Total       int
 		Corrected   int
+		Access      accessCard
 	}{layout: layout{Title: "Configurações", Active: "configuracoes"}}); err != nil {
 		t.Fatal(err)
 	}

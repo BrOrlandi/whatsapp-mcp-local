@@ -185,7 +185,7 @@ func Start(cfg Config) (*Daemon, error) {
 	}
 	keys := localkey.NewChecker(primary.st)
 	d.routes, d.patterns = httpserver.RoutesWithPatterns(primary.server, httpserver.Options{Token: cfg.Token, Logger: logger, Register: register,
-		LocalKey: keys.Check})
+		LocalKey: keys.Check, AskPermission: d.panel.AskNewTools, ResourceMetadata: panel.ResourceMetadata})
 
 	if cfg.Public != nil {
 		d.public = public.New(cfg.Public, d.routes, logger)

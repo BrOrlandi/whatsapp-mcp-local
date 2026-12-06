@@ -57,6 +57,7 @@ func TestContextGroupInTheTranscriptionCard(t *testing.T) {
 			ASR         transcriptionView
 			Total       int
 			Corrected   int
+			Access      accessCard
 		}{layout: layout{Title: "Configurações", Active: "configuracoes"}, ASR: asr}); err != nil {
 			t.Fatal(err)
 		}

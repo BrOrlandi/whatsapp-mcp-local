@@ -836,6 +836,37 @@ without one are that one button, whose question says what happens. */}}
 
 {{end}}
 
+{{/* Who may use the WhatsApp on this computer: "Pedir permissão para novas
+ferramentas", off by default. Turning it on with tools still without a key
+of their own goes through a dialog that lists them first. Not on a server,
+whose agents always sign in. */}}
+{{if not .ServerMode}}{{if not .Remote}}
+<section class="card" id="acesso">
+<div class="card__head"><h2 class="card__title">{{icon "shield"}}{{t "Acesso das ferramentas"}}</h2></div>
+<div class="card__body stack">
+<div class="setting-line"><span class="setting-line__text"><strong>{{t "Pedir permissão para novas ferramentas"}}</strong> <span class="tip" tabindex="0" aria-describedby="tip-pedir-permissao"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-pedir-permissao">{{t "Vale para as ferramentas que fazem login, como o Claude Code e o Codex: elas abrem uma página deste computador, no navegador, para você permitir e escolher o que podem fazer. O Claude Desktop e as que não fazem login precisam de uma chave própria, que o painel dá em Suas conexões. Tudo acontece neste computador, sem passar pela internet."}}</span></span></span>
+{{if .Access.On}}<form method="post" action="/configuracoes/acesso"><button class="switch" type="submit" role="switch" aria-checked="true" aria-label="{{t "Pedir permissão para novas ferramentas"}}"><span class="switch__track" aria-hidden="true"></span><span class="switch__label" aria-hidden="true"><span class="switch__on">{{t "Ligado"}}</span><span class="switch__off">{{t "Desligado"}}</span></span></button></form>
+{{else if .Access.Bare}}<a class="switch" href="#acesso-dialog" role="switch" aria-checked="false" aria-label="{{t "Pedir permissão para novas ferramentas"}}"><span class="switch__track" aria-hidden="true"></span><span class="switch__label" aria-hidden="true"><span class="switch__on">{{t "Ligado"}}</span><span class="switch__off">{{t "Desligado"}}</span></span></a>
+{{else}}<form method="post" action="/configuracoes/acesso"><input type="hidden" name="on" value="1"><button class="switch" type="submit" role="switch" aria-checked="false" aria-label="{{t "Pedir permissão para novas ferramentas"}}"><span class="switch__track" aria-hidden="true"></span><span class="switch__label" aria-hidden="true"><span class="switch__on">{{t "Ligado"}}</span><span class="switch__off">{{t "Desligado"}}</span></span></button></form>{{end}}</div>
+<p class="muted">{{if .Access.On}}{{t "Uma ferramenta nova só usa o seu WhatsApp depois que você permitir. As que já têm chave própria continuam funcionando."}}{{else}}{{t "Desligado, qualquer ferramenta de IA deste computador que se conectar usa o seu WhatsApp com acesso completo, como sempre."}}{{end}}</p>
+</div></section>
+
+{{if and (not .Access.On) .Access.Bare}}<div class="overlay" id="acesso-dialog" role="dialog" aria-modal="true" aria-labelledby="acesso-dialog-titulo" data-modal>
+<div class="dialog">
+<div class="dialog__head"><h2 id="acesso-dialog-titulo">{{t "Antes de ligar"}}</h2><a class="dialog__close" href="#acesso" aria-label="{{t "Fechar"}}">&times;</a></div>
+<div class="dialog__body stack">
+{{if eq .ErrorIn "acesso-dialog"}}<p class="alert" role="alert">{{.DialogError}}</p>{{end}}
+<p class="muted" style="margin:0">{{t "Estas ferramentas usam o WhatsApp sem uma chave própria. Com a opção ligada, as que fazem login vão pedir permissão; as outras param até ganhar uma chave. Dê uma chave a cada uma que você quer manter funcionando."}}</p>
+<ul class="rows">
+{{range .Access.Bare}}<li class="row">{{if .Mark}}<span class="tool-mark tool-mark--logo tool-mark--{{.Mark}}" aria-hidden="true">{{toolmark .Mark}}</span>{{else}}<span class="tool-mark" aria-hidden="true">{{initial .Tool}}</span>{{end}}
+<span class="row__main"><span class="row__title">{{.Tool}}</span></span>
+<form class="row__action" method="post" action="/conexoes/chave-propria" data-busy="{{t "Configurando…"}}"><input type="hidden" name="client" value="{{.ID}}"><input type="hidden" name="access" value="full"><input type="hidden" name="back" value="/configuracoes"><button class="btn btn--ghost btn--small" type="submit">{{t "Dar uma chave"}}</button></form></li>{{end}}
+</ul>
+<form method="post" action="/configuracoes/acesso"><input type="hidden" name="on" value="1">
+<div class="dialog__actions"><span class="actions actions--end"><a class="btn btn--quiet" href="#acesso">{{t "Cancelar"}}</a><button class="btn" type="submit">{{t "Ligar"}}</button></span></div></form>
+</div></div></div>{{end}}
+{{end}}{{end}}
+
 <section class="card" id="webhooks" data-webhooks>
 <div class="card__head"><h2 class="card__title">{{icon "code"}}Webhooks</h2><a class="btn btn--ghost btn--small" href="/webhooks/documentacao">{{icon "book"}}{{t "Documentação"}}</a></div>
 <div class="card__body stack">
@@ -1172,6 +1203,28 @@ configure: shown this one time, with where it goes. */}}
 <div class="actions"><a class="btn btn--small" href="/#suas-conexoes">{{t "Finalizar"}}</a></div>
 </div>
 </div></section>
+{{template "foot" .}}{{end}}
+
+{{/* A tool on this computer asking to use the WhatsApp, with "Pedir
+permissão para novas ferramentas" on: the person allows it and chooses what
+it may do, or refuses. */}}
+{{define "permitir"}}{{template "head" .}}{{template "flowhead" .}}
+<h1>{{t "Permitir acesso ao seu WhatsApp"}}</h1>
+{{if .Problem}}<p class="alert" role="alert">{{.Problem}}</p>{{else}}
+<p class="lead">{{tf "<strong>%s</strong> quer usar o seu WhatsApp neste computador." .Name}}</p>
+<section class="card"><div class="card__body">
+<form class="stack" method="post" action="/oauth/authorize">
+{{range $k, $v := .Hidden}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
+<p class="muted" style="margin:0">{{tf "O nome “%s” é o que a ferramenta diz de si mesma. Só permita se foi você que acabou de conectar uma ferramenta." .Name}}{{with .Back}} {{tf "Depois de permitir, você volta para %s." .}}{{end}}</p>
+<div class="stack" role="group" aria-labelledby="permitir-acesso" aria-describedby="permitir-acesso-dica">
+<p class="field"><span class="field__label" id="permitir-acesso">{{t "O que esta ferramenta pode fazer"}}</span><span class="field__hint" id="permitir-acesso-dica">{{t "Dá para mudar depois, em Suas conexões."}}</span></p>
+<label class="check"><input type="radio" name="access" value="full" required><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
+<label class="check"><input type="radio" name="access" value="read" required><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
+</div>
+<div class="actions actions--end"><button class="btn btn--quiet" type="submit" name="decision" value="deny" formnovalidate>{{t "Recusar"}}</button><button class="btn" type="submit" name="decision" value="allow">{{t "Permitir"}}</button></div>
+</form>
+</div></section>{{end}}
+</div>
 {{template "foot" .}}{{end}}
 
 {{define "conexoes"}}{{template "head" .}}{{template "nav" .}}

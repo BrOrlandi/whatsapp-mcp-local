@@ -21,6 +21,15 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   os arquivos dele. Uma ressalva para quem usa o token opcional
   (`WHATSAPP_MCP_TOKEN`) e voltar para a 1.9: as ferramentas conectadas pela
   1.10 precisam ser conectadas de novo lá.
+- **Pedir permissão para novas ferramentas.** Uma opção nova em
+  Configurações, no card *Acesso das ferramentas*, desligada por padrão.
+  Ligada, uma ferramenta de IA do computador sem chave própria não usa mais o
+  WhatsApp até você permitir: as que fazem login, como o Claude Code e o
+  Codex, abrem uma página do app no navegador, onde você permite e escolhe
+  *Completo* ou *Só leitura*. O Claude Desktop e as que não fazem login
+  precisam de uma chave própria; antes de ligar, o app lista as ferramentas
+  que ficariam sem acesso e dá uma chave a cada uma com um clique. Tudo
+  acontece no computador, sem passar pela internet.
 
 - **Servidor: enviar um arquivo que está no seu computador.** Antes, uma
   ferramenta de IA ligada ao servidor só conseguia mandar uma foto ou um

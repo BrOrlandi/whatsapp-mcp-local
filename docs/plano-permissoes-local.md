@@ -1,7 +1,10 @@
 # Plano: permissões no app local e uma lista só de conexões (1.10)
 
 > Status: proposta de 2026-12-04, com as decisões do Bruno de 2026-12-05
-> (seção 8); nada implementado. Parte da pergunta dele sobre login e
+> (seção 8); fases 0 a 4 implementadas em 2026-12-05 (falta a 5, a release).
+> O login local registra os clientes por cadastro dinâmico (RFC 7591), sem
+> documento de cliente na internet: o Claude Code e o Codex entram assim, e
+> nada sai do computador. Parte da pergunta dele sobre login e
 > permissões no app local e no servidor, e da resposta dada na mesma sessão.
 
 ## 0. Resumo

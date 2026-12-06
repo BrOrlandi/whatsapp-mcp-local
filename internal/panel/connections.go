@@ -281,7 +281,12 @@ func (p *Panel) ownKey(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	ctx, id := r.Context(), r.PostFormValue("client")
 	readOnly := r.PostFormValue("access") == "read"
-	back := listBack(r) + "#" + Connection{ID: id}.DialogID()
+	back, done := listBack(r)+"#"+Connection{ID: id}.DialogID(), "/#suas-conexoes"
+	// From the access card of Configurações, back to its dialog, which
+	// lists the tools still without a key.
+	if r.PostFormValue("back") == "/configuracoes" {
+		back, done = "/configuracoes#acesso-dialog", "/configuracoes#acesso-dialog"
+	}
 	if toolTitle(id) != "" {
 		// An open Claude Desktop writes its configuration back as it was
 		// when it closes, and the key would be lost.
@@ -298,7 +303,7 @@ func (p *Panel) ownKey(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, withError(back, msg), http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, "/#suas-conexoes", http.StatusSeeOther)
+		http.Redirect(w, r, done, http.StatusSeeOther)
 		return
 	}
 	name, ok := strings.CutPrefix(id, "client:")

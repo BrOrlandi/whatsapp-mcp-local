@@ -88,6 +88,8 @@ type Panel struct {
 	Logins func(context.Context) ([]state.Connection, error)
 
 	pages *template.Template
+	// oauth holds the codes of the local sign-in (localoauth.go).
+	oauth *localOAuth
 	code  codeCache
 	codex codeCache
 	// local is the local token's sign-in (localtoken.go).
@@ -264,6 +266,8 @@ func (p *Panel) Register(mux httpserver.Mux) {
 	p.registerDiagnostic(mux)
 	p.registerRemoteAccess(mux)
 	p.registerLocalToken(mux)
+	p.registerLocalOAuth(mux)
+	mux.HandleFunc("POST /configuracoes/acesso", p.form(p.saveAskNewTools))
 	registerAssets(mux)
 }
 
@@ -1143,6 +1147,11 @@ func (p *Panel) configuracoes(w http.ResponseWriter, r *http.Request) (string, a
 	}
 	asrView.Ctx = contextOf(asrView.settings, p.serverPage(r))
 	total, corrected, _ := p.State.TranscriptCount(r.Context())
+	set := p.setup(r.Context())
+	var access accessCard
+	if p.PublicURL == "" {
+		access = p.accessCard(r.Context(), set)
+	}
 	return "configuracoes", struct {
 		layout
 		Setup       setup
@@ -1152,8 +1161,9 @@ func (p *Panel) configuracoes(w http.ResponseWriter, r *http.Request) (string, a
 		ASR         transcriptionView
 		Total       int
 		Corrected   int
-	}{p.layout(r, i18n.N("Configurações"), "configuracoes", s), p.setup(r.Context()), portOf(p.endpoint()), r.URL.Query().Get("porta") == "1", local,
-		asrView, total, corrected}
+		Access      accessCard
+	}{p.layout(r, i18n.N("Configurações"), "configuracoes", s), set, portOf(p.endpoint()), r.URL.Query().Get("porta") == "1", local,
+		asrView, total, corrected, access}
 }
 
 // transcriptionView is the transcription mode as the settings page shows
