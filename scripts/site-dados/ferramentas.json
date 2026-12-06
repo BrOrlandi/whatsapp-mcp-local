@@ -100,6 +100,10 @@
     "description": "Mark a conversation as read on all of this account's devices, as opening it on the phone does. By default the sender also gets the read receipts (blue ticks), as the account's privacy setting allows; receipts false marks it read here only."
   },
   {
+    "name": "mark_chat_unread",
+    "description": "Mark a conversation as unread for this account, as \"Mark as unread\" does on the phone; the phone shows it as unread too. Only how this account displays the chat changes: nothing is sent and the other side sees nothing. To undo it without telling the sender, call mark_chat_read with receipts false."
+  },
+  {
     "name": "send_typing",
     "description": "Show \"typing…\" (or \"recording audio…\") in a conversation, for example while a reply is being prepared, or stop showing it. WhatsApp clears it by itself after a few seconds and when a message is sent."
   },
