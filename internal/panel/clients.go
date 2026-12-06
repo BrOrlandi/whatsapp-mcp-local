@@ -944,7 +944,7 @@ func (p *Panel) addAntigravity(replace bool, key string) error {
 	if info := p.antigravityInfo(); info.Other != "" && !replace {
 		return errConflict{"Antigravity", info.Other}
 	}
-	return p.editAntigravity(func(servers map[string]any) {
+	return editAntigravity(func(servers map[string]any) {
 		for _, name := range legacyNames {
 			delete(servers, name)
 		}
@@ -959,7 +959,7 @@ func (p *Panel) removeAntigravity() error {
 	if _, err := os.Stat(AntigravityConfigPath()); err != nil {
 		return nil
 	}
-	return p.editAntigravity(func(servers map[string]any) {
+	return editAntigravity(func(servers map[string]any) {
 		delete(servers, ServerName)
 		for _, name := range legacyNames {
 			delete(servers, name)
@@ -967,36 +967,11 @@ func (p *Panel) removeAntigravity() error {
 	})
 }
 
-// editAntigravity rewrites Antigravity's configuration through f, and the
-// file older versions kept in ~/.gemini/antigravity too, when it is a file
-// of its own: since 2.0 that one is a link to the new one, or gone. A link
-// is followed, so the file it points at changes and the link stays. The old
-// file is left alone when its "whatsapp" is someone else's.
-func (p *Panel) editAntigravity(f func(servers map[string]any)) error {
-	done := map[string]bool{}
-	for i, path := range []string{AntigravityConfigPath(), antigravityLegacyConfigPath()} {
-		real := realConfigPath(path)
-		if done[real] {
-			continue
-		}
-		if i > 0 {
-			cfg, err := readJSONConfig(real)
-			if err != nil {
-				continue // the old file, when there is none, is not made
-			}
-			servers, _ := cfg["mcpServers"].(map[string]any)
-			if entry, ok := servers[ServerName].(map[string]any); ok {
-				if where := describeEntry(entry); where != p.endpoint() && !isLocalMCP(where) {
-					continue
-				}
-			}
-		}
-		done[real] = true
-		if err := editServers(real, "Antigravity", f); err != nil {
-			return err
-		}
-	}
-	return nil
+// editAntigravity rewrites Antigravity's configuration through f. A link
+// is followed (2.0 may leave the file pointing at antigravity-ide), so the
+// file it points at changes and the link stays.
+func editAntigravity(f func(servers map[string]any)) error {
+	return editServers(realConfigPath(AntigravityConfigPath()), "Antigravity", f)
 }
 
 // realConfigPath is the file a configuration path names, past any link, or
@@ -1008,24 +983,11 @@ func realConfigPath(path string) string {
 	return path
 }
 
-// AntigravityConfigPath is Antigravity's configuration for every project:
-// ~/.gemini/config/mcp_config.json since 2.0, shared by its app, its editor
-// and agy (antigravity.google/docs/mcp). An older version, without that
-// folder, kept it in ~/.gemini/antigravity, which is used then.
+// AntigravityConfigPath is Antigravity's configuration for every project,
+// shared by its app, its editor and agy (antigravity.google/docs/mcp).
 func AntigravityConfigPath() string {
 	home, _ := os.UserHomeDir()
-	dir := filepath.Join(home, ".gemini", "config")
-	if _, err := os.Stat(dir); err != nil {
-		if _, err := os.Stat(antigravityLegacyConfigPath()); err == nil {
-			return antigravityLegacyConfigPath()
-		}
-	}
-	return filepath.Join(dir, "mcp_config.json")
-}
-
-func antigravityLegacyConfigPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".gemini", "antigravity", "mcp_config.json")
+	return filepath.Join(home, ".gemini", "config", "mcp_config.json")
 }
 
 // addCodex registers the server with Codex, whose app, command line and

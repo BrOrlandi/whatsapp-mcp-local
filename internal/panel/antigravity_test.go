@@ -163,53 +163,51 @@ func TestAntigravityConfigBehindALink(t *testing.T) {
 	}
 }
 
-// Before 2.0 the file was ~/.gemini/antigravity/mcp_config.json: with no
-// ~/.gemini/config, that one is used; with both as files of their own, both
-// get the server.
-func TestAntigravityOlderConfig(t *testing.T) {
+// The file older versions kept, ~/.gemini/antigravity/mcp_config.json, is
+// never written: only ~/.gemini/config/mcp_config.json is, made when missing.
+func TestAntigravityOlderConfigLeftAlone(t *testing.T) {
 	home := antigravityHome(t)
 	legacy := filepath.Join(home, ".gemini", "antigravity", "mcp_config.json")
 	writeFile(t, legacy, `{"mcpServers":{}}`)
-	if AntigravityConfigPath() != legacy {
-		t.Fatalf("without ~/.gemini/config: %q", AntigravityConfigPath())
+	current := filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	if AntigravityConfigPath() != current {
+		t.Fatalf("config path %q", AntigravityConfigPath())
 	}
 	p := &Panel{State: listState(t), Endpoint: func() string { return "http://127.0.0.1:47821/mcp" }}
+	if !p.antigravityInfo().Found {
+		t.Fatal("the old folder no longer says it is installed")
+	}
 	if err := p.addAntigravity(false, ""); err != nil || !p.antigravityInfo().Configured {
-		t.Fatalf("older version: %v", err)
+		t.Fatalf("add: %v", err)
 	}
-	current := filepath.Join(home, ".gemini", "config", "mcp_config.json")
-	writeFile(t, current, `{}`)
-	if err := p.addAntigravity(false, ""); err != nil {
-		t.Fatal(err)
+	if readServers(t, current)[ServerName] == nil {
+		t.Fatal("the new file has no WhatsApp")
 	}
-	for _, path := range []string{current, legacy} {
-		if readServers(t, path)[ServerName] == nil {
-			t.Errorf("%s has no WhatsApp", path)
+	if raw, _ := os.ReadFile(legacy); string(raw) != `{"mcpServers":{}}` {
+		t.Fatalf("the old file changed: %s", raw)
+	}
+}
+
+// The coloured mark's mask and filters go by id: each drawing has its own,
+// so a page with the mark twice draws both.
+func TestAntigravityMarkIDs(t *testing.T) {
+	a, b := string(toolmark("antigravity")), string(toolmark("antigravity"))
+	if strings.Contains(a, "{{ID}}") || !strings.Contains(a, "#FC413D") || !strings.Contains(a, "M21.751 22.607") {
+		t.Fatalf("mark: %.200s", a)
+	}
+	idOf := func(s string) string {
+		i := strings.Index(s, `id="`)
+		return s[i : i+strings.Index(s[i+4:], `"`)+5]
+	}
+	if idOf(a) == idOf(b) {
+		t.Fatalf("the same ids twice: %s", idOf(a))
+	}
+	for _, s := range []string{a, b} {
+		for _, ref := range strings.Split(s, "url(#")[1:] {
+			if id := ref[:strings.Index(ref, ")")]; !strings.Contains(s, `id="`+id+`"`) {
+				t.Fatalf("url(#%s) has no element", id)
+			}
 		}
-	}
-	if err := p.removeAntigravity(); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{current, legacy} {
-		if readServers(t, path)[ServerName] != nil {
-			t.Errorf("%s still has WhatsApp", path)
-		}
-	}
-	// An old file whose "whatsapp" is someone else's is left alone.
-	writeFile(t, legacy, `{"mcpServers":{"whatsapp":{"serverUrl":"https://elsewhere.example.com/mcp"}}}`)
-	if err := p.addAntigravity(false, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.removeAntigravity(); err != nil {
-		t.Fatal(err)
-	}
-	if readServers(t, legacy)[ServerName]["serverUrl"] != "https://elsewhere.example.com/mcp" {
-		t.Fatal("someone else's server in the old file was touched")
-	}
-	// Without any file, the new place is the one made.
-	home = antigravityHome(t)
-	if AntigravityConfigPath() != filepath.Join(home, ".gemini", "config", "mcp_config.json") {
-		t.Fatalf("fresh: %q", AntigravityConfigPath())
 	}
 }
 
