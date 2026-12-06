@@ -210,7 +210,8 @@ func usedBy(users []string) string {
 var clientNames = map[string]string{
 	"claude-ai":   "Claude Desktop",
 	"claude-code": "Claude Code",
-	"cursor":      "Cursor",
+	"cursor":      "Grok Build",
+	"grok":        "Grok Build",
 	"windsurf":    "Windsurf",
 	"codex":       "Codex",
 }
@@ -403,7 +404,7 @@ func (p *Panel) cursorInfo() clientInfo {
 	case errors.Is(err, os.ErrNotExist):
 		info.Found = cursorInstalled()
 		if !info.Found {
-			info.Detail = i18n.T("o Cursor não parece estar instalado")
+			info.Detail = i18n.T("o Grok Build não parece estar instalado")
 		}
 	case err != nil:
 		info.Found = true
@@ -428,7 +429,8 @@ func (p *Panel) cursorInfo() clientInfo {
 
 func cursorInstalled() bool {
 	home, _ := os.UserHomeDir()
-	for _, p := range []string{filepath.Join(home, ".cursor"), "/Applications/Cursor.app", filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "cursor")} {
+	for _, p := range []string{filepath.Join(home, ".cursor"), filepath.Join(home, ".grok"), "/Applications/Cursor.app", "/Applications/Grok Build.app",
+		filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "cursor"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "grok-build")} {
 		if _, err := os.Stat(p); err == nil {
 			return true
 		}
@@ -572,6 +574,10 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 		claimed := map[string]bool{}
 		for _, k := range keys {
 			c := Connection{ID: "local:" + k.ID, Tool: k.Name, Credential: "local", ReadOnly: k.ReadOnly, Renamable: true, Key: k.Tool}
+			// A key made when Grok Build was still the Cursor.
+			if k.Tool == "cursor" && k.Name == "Cursor" {
+				c.Tool = toolTitle("cursor")
+			}
 			// The newest key of a tool the panel configured is the one in
 			// its configuration.
 			if k.Tool != "" && !claimed[k.Tool] {
@@ -624,11 +630,14 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 		byName[u.Name] = u
 	}
 	var bare []Connection
-	add := func(key, tool string, configured bool, prefix string) {
+	add := func(key, tool string, configured bool, prefixes ...string) {
 		var c state.ClientUse
 		ok := false
+		hasPrefix := func(name string) bool {
+			return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(name, p) })
+		}
 		for name, seen := range byName {
-			if strings.HasPrefix(name, prefix) && (!ok || seen.LastSeen.After(c.LastSeen)) {
+			if hasPrefix(name) && (!ok || seen.LastSeen.After(c.LastSeen)) {
 				c, ok = seen, true
 			}
 		}
@@ -638,7 +647,7 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 			ok = false
 		}
 		for name := range byName {
-			if strings.HasPrefix(name, prefix) {
+			if hasPrefix(name) {
 				delete(byName, name)
 			}
 		}
@@ -650,7 +659,7 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 	add("claude-desktop", "Claude Desktop", configured["claude-desktop"], "claude-ai")
 	add("claude-code", "Claude Code", configured["claude-code"], "claude-code")
 	add("codex", "Codex", configured["codex"], codexClient)
-	add("cursor", "Cursor", configured["cursor"], cursorClient)
+	add("cursor", "Grok Build", configured["cursor"], cursorClient, grokClient)
 	for name, c := range byName {
 		bare = append(bare, Connection{Key: "client:" + name, ID: "client:" + name, Tool: p.toolLabel(ctx, name), Mark: markFor("", name),
 			Version: c.Version, Live: true, LastUsed: c.LastSeen, Renamable: true})
@@ -674,7 +683,7 @@ func (p *Panel) toolLabel(ctx context.Context, name string) string {
 // guideKeyOf is the connect flow's key of the tool a name is, or "".
 func guideKeyOf(name string) string {
 	name = strings.ToLower(name)
-	for _, k := range []struct{ prefix, key string }{{"claude-ai", "claude-desktop"}, {"claude-code", "claude-code"}, {codexClient, "codex"}, {cursorClient, "cursor"}} {
+	for _, k := range []struct{ prefix, key string }{{"claude-ai", "claude-desktop"}, {"claude-code", "claude-code"}, {codexClient, "codex"}, {cursorClient, "cursor"}, {grokClient, "cursor"}} {
 		if strings.HasPrefix(name, k.prefix) {
 			return k.key
 		}
@@ -795,17 +804,19 @@ func (p *Panel) removeClaudeCode(ctx context.Context) error {
 const clientLabel = "client_label:"
 
 // codexClient and cursorClient are how Codex and Cursor's names start when
-// they connect.
+// they connect; grokClient, Grok Build's, the Cursor renamed, which the
+// panel configures in the same file (~/.cursor/mcp.json, which it reads).
 const (
 	codexClient  = "codex-mcp-client"
 	cursorClient = "cursor"
+	grokClient   = "grok"
 )
 
 // addCursor writes the server into Cursor's mcp.json, which every project
 // sees, keeping a copy of the file first.
 func (p *Panel) addCursor(replace bool, key string) error {
 	if info := p.cursorInfo(); info.Other != "" && !replace {
-		return errConflict{"Cursor", info.Other}
+		return errConflict{"Grok Build", info.Other}
 	}
 	return editServers(CursorConfigPath(), "Cursor", func(servers map[string]any) {
 		for _, name := range legacyNames {

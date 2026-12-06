@@ -1009,8 +1009,8 @@ var guides = []guide{
 		i18n.N("Conectar o Claude Code"), i18n.N("o Claude Code"), i18n.N("Claude Code conectado")},
 	{"codex", i18n.N("ChatGPT / Codex"), i18n.N("O Codex no app do ChatGPT, no app do Codex, no terminal ou no editor."), "openai", codexClient,
 		i18n.N("Conectar o ChatGPT / Codex"), i18n.N("o Codex"), i18n.N("Codex conectado")},
-	{"cursor", i18n.N("Cursor"), i18n.N("O editor de código com IA."), "cursor", cursorClient,
-		i18n.N("Conectar o Cursor"), i18n.N("o Cursor"), i18n.N("Cursor conectado")},
+	{"cursor", i18n.N("Grok Build"), i18n.N("O app de IA para programar da xAI."), "cursor", cursorClient,
+		i18n.N("Conectar o Grok Build"), i18n.N("o Grok Build"), i18n.N("Grok Build conectado")},
 	{"outra", i18n.N("Outra ferramenta"), i18n.N("Windsurf e outras que aceitem MCP."), "grid", "",
 		i18n.N("Conectar outra ferramenta"), i18n.N("a ferramenta"), i18n.N("Ferramenta conectada")},
 }
@@ -1657,7 +1657,7 @@ func (p *Panel) apiAddClient(r *http.Request) (any, error) {
 
 // toolTitle is the name of a tool the panel configures, or "".
 func toolTitle(tool string) string {
-	return map[string]string{"claude-desktop": "Claude Desktop", "claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor"}[tool]
+	return map[string]string{"claude-desktop": "Claude Desktop", "claude-code": "Claude Code", "codex": "Codex", "cursor": "Grok Build"}[tool]
 }
 
 // configureTool writes this WhatsApp into a tool's configuration with a key

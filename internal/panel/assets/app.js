@@ -112,7 +112,7 @@
             "claude-desktop": result.reopened ? t("O Claude Desktop foi fechado e aberto de novo para carregar o WhatsApp.") : t("Agora feche o Claude Desktop por completo e abra de novo."),
             "claude-code": t("Pronto. Agora abra uma sessão nova do Claude Code."),
             "codex": t("Pronto. Agora abra uma conversa nova no Codex."),
-            "cursor": t("Pronto. Agora feche o Cursor e abra de novo.")
+            "cursor": t("Pronto. Agora feche o Grok Build e abra de novo.")
           }[client];
         }
         helpAfter(90);
@@ -321,7 +321,8 @@
     var waitSince = Number(waitTool.getAttribute("data-wait-since") || 0) * 1000;
     // Claude Desktop's chats come as claude-ai; its Code tab, as
     // local-agent-mode-….
-    var prefixes = toolClient === "claude-ai" ? ["claude-ai", "local-agent-mode"] : [toolClient];
+    // Grok Build, the Cursor renamed, may still come as cursor.
+    var prefixes = toolClient === "claude-ai" ? ["claude-ai", "local-agent-mode"] : toolClient === "cursor" ? ["cursor", "grok"] : [toolClient];
     var waitResult = document.querySelector("[data-wait-result]");
     var connected = false;
     var checkTool = function () {

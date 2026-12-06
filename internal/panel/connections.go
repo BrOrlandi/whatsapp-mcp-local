@@ -209,22 +209,31 @@ func (p *Panel) unconfigure(r *http.Request, tool string) error {
 	return nil
 }
 
-// toolPrefix is how a known tool's name starts when it connects.
-func toolPrefix(tool string) string {
-	return map[string]string{"claude-desktop": "claude-ai", "claude-code": "claude-code", "codex": codexClient, "cursor": cursorClient}[tool]
+// toolPrefixes are how a known tool's name starts when it connects.
+func toolPrefixes(tool string) []string {
+	return map[string][]string{"claude-desktop": {"claude-ai"}, "claude-code": {"claude-code"}, "codex": {codexClient}, "cursor": {cursorClient, grokClient}}[tool]
+}
+
+// isTool reports whether a name a tool gave is that known tool's.
+func isTool(name, tool string) bool {
+	for _, p := range toolPrefixes(tool) {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // forgetBare takes a known tool without a credential off the list, and out
 // of 1.9's list of tools seen.
 func (p *Panel) forgetBare(r *http.Request, tool string) {
 	ctx := r.Context()
-	prefix := toolPrefix(tool)
-	if prefix == "" {
+	if len(toolPrefixes(tool)) == 0 {
 		return
 	}
 	if seen, err := p.State.Clients(ctx); err == nil {
 		for _, c := range seen {
-			if strings.HasPrefix(c.Name, prefix) {
+			if isTool(c.Name, tool) {
 				_ = p.State.ForgetClient(ctx, c.Name)
 			}
 		}
@@ -235,13 +244,12 @@ func (p *Panel) forgetBare(r *http.Request, tool string) {
 // foldBare takes a known tool's uses without a credential off the list:
 // once it has a key of its own, its row is the key's.
 func (p *Panel) foldBare(ctx context.Context, tool string) {
-	prefix := toolPrefix(tool)
-	if prefix == "" {
+	if len(toolPrefixes(tool)) == 0 {
 		return
 	}
 	if uses, err := p.State.ClientUses(ctx); err == nil {
 		for _, u := range uses {
-			if u.Access == "" && strings.HasPrefix(u.Name, prefix) {
+			if u.Access == "" && isTool(u.Name, tool) {
 				_ = p.State.ForgetClientUse(ctx, "", u.Name)
 			}
 		}

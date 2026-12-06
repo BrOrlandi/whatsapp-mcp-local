@@ -2,7 +2,7 @@
 
 O WhatsApp MCP responde em `http://127.0.0.1:47821`, só para programas deste
 computador. Além do MCP, em `/mcp`, ele tem uma API pequena para um agente de
-IA (Claude Code, Codex, Cursor…) instalar, conectar e conferir o app sem
+IA (Claude Code, Codex, Grok Build…) instalar, conectar e conferir o app sem
 precisar da janela. O app e a versão de linha de comando têm a mesma API; só
 `/api/app/open` é exclusivo do app.
 
@@ -42,7 +42,7 @@ precisar da janela. O app e a versão de linha de comando têm a mesma API; só
 | `POST /api/clients/claude-code` | Configura o MCP no Claude Code deste computador. `{"replace": true}` substitui uma configuração antiga |
 | `POST /api/clients/claude-desktop` | O mesmo no Claude Desktop (chat e Cowork), que precisa ser reiniciado |
 | `POST /api/clients/codex` | O mesmo no Codex (o do app do ChatGPT, o app do Codex, o terminal e o editor), pelo comando `codex mcp add` |
-| `POST /api/clients/cursor` | O mesmo no Cursor, no `~/.cursor/mcp.json` de todos os projetos (com uma cópia do arquivo anterior) |
+| `POST /api/clients/cursor` | O mesmo no Grok Build (antes Cursor), no `~/.cursor/mcp.json` de todos os projetos (com uma cópia do arquivo anterior) |
 | `POST /api/app/open` | Só no app: abre a janela, opcionalmente numa página: `{"path": "/status"}` |
 | `GET /api/webhooks` | Os webhooks, com o estado e a última entrega de cada um ([abaixo](#webhooks)) |
 | `POST /api/webhooks` | Cria um webhook e devolve o segredo que assina as entregas |

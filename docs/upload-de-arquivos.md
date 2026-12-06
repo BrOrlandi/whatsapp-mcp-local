@@ -14,7 +14,7 @@ recebe essa referência no `url`. Há três jeitos de subir:
 
 | Quem | Como sobe | Credencial |
 |---|---|---|
-| Uma ferramenta que roda comandos (Claude Code, Codex, Cursor) | Pede o envio com o caminho do arquivo; a resposta traz um `curl` para um endereço de uso único; ela roda e envia com a referência | O próprio endereço (veja abaixo) |
+| Uma ferramenta que roda comandos (Claude Code, Codex, Grok Build) | Pede o envio com o caminho do arquivo; a resposta traz um `curl` para um endereço de uso único; ela roda e envia com a referência | O próprio endereço (veja abaixo) |
 | Claude Desktop pela ponte (`whatsapp-mcp bridge --url`) | A ponte, que roda no computador do arquivo, vê o caminho no pedido, sobe o arquivo e troca o caminho pela referência | A chave da ponte |
 | Um script ou o n8n | `POST /mcp/files` | A chave (`Authorization: Bearer`) |
 

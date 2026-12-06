@@ -267,25 +267,25 @@ configures it, with Completo marked: the choice goes with its key. */}}
 <p class="muted">{{t "Pode ser no app do ChatGPT, no app do Codex, no terminal ou no editor. Se o app estiver aberto, feche e abra de novo."}}</p></li>
 {{else if and (eq .Tool.Key "cursor") .Setup.Remote}}
 {{template "keystep" .}}
-<li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Cursor"}}</h2>
-<p class="muted">{{tf "No seu computador, abra o arquivo abaixo, que o Cursor também abre pelas configurações de MCP dele, e cole o texto, trocando %s pela chave que você criou. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." .Setup.Key serverName}}</p>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Grok Build"}}</h2>
+<p class="muted">{{tf "No seu computador, abra o arquivo abaixo, que o Grok Build também abre pelas configurações de MCP dele, e cole o texto, trocando %s pela chave que você criou. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." .Setup.Key serverName}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.CursorPath}}</span></div>
 <pre data-copy><code>{{.Setup.CursorJSON}}</code></pre></div></li>
-<li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Cursor e abra de novo"}}</h2>
-<p class="muted">{{t "Depois, peça ao agente do Cursor o que quiser do seu WhatsApp."}}</p></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Grok Build e abra de novo"}}</h2>
+<p class="muted">{{t "Depois, peça ao agente do Grok Build o que quiser do seu WhatsApp."}}</p></li>
 {{else if eq .Tool.Key "cursor"}}
-<li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Cursor"}}</h2>
-{{if not .Setup.Cursor.Found}}<p class="note">{{t "O Cursor não parece estar instalado neste computador."}} <a href="https://cursor.com/download" target="_blank" rel="noopener">{{t "Baixar o Cursor"}}</a></p>{{end}}
+<li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Grok Build"}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-grok-cursor"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-grok-cursor">{{t "O Grok Build é o antigo Cursor. A configuração vai para o mesmo arquivo de antes (~/.cursor/mcp.json), que o Grok Build lê, no app e no terminal."}}</span></span></h2>
+{{if not .Setup.Cursor.Found}}<p class="note">{{t "O Grok Build não parece estar instalado neste computador."}} <a href="https://cursor.com/download" target="_blank" rel="noopener">{{t "Baixar o Grok Build"}}</a></p>{{end}}
 {{template "accesspick" .}}
-<div class="actions"><button class="btn" type="button" data-add-client="cursor">{{if .Setup.Cursor.Configured}}{{t "Configurar de novo"}}{{else}}{{t "Adicionar ao Cursor"}}{{end}}</button></div>
+<div class="actions"><button class="btn" type="button" data-add-client="cursor">{{if .Setup.Cursor.Configured}}{{t "Configurar de novo"}}{{else}}{{t "Adicionar ao Grok Build"}}{{end}}</button></div>
 <p class="busy" data-client-note="cursor" role="status" hidden></p>
 <details class="resend"><summary>{{t "Prefiro fazer à mão"}}</summary>
-<p class="muted">{{tf "Abra o arquivo abaixo, que o Cursor também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}}</p>
+<p class="muted">{{tf "Abra o arquivo abaixo, que o Grok Build também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.CursorPath}}</span></div>
 <pre data-copy><code>{{.Setup.CursorJSON}}</code></pre></div>
 </details></li>
-<li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Cursor e abra de novo"}}</h2>
-<p class="muted">{{t "Depois, peça ao agente do Cursor o que quiser do seu WhatsApp."}}</p></li>
+<li class="flowstep"><h2 class="flowstep__title">{{t "Feche o Grok Build e abra de novo"}}</h2>
+<p class="muted">{{t "Depois, peça ao agente do Grok Build o que quiser do seu WhatsApp."}}</p></li>
 {{else}}
 {{if .Setup.Remote}}{{template "keystep" .}}{{end}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Peça para a sua ferramenta se configurar"}}</h2>
@@ -681,7 +681,7 @@ without one are that one button, whose question says what happens. */}}
 <div class="card__body">
 <div class="faq">
 <details class="faq__item"><summary>{{t "Funciona no Claude pelo navegador ou pelo celular?"}}{{icon "chevron"}}</summary>
-<div class="faq__answer"><p>{{if .ServerMode}}{{t "Sim. Este servidor tem um endereço na internet, e as ferramentas de IA que rodam na nuvem, como o Claude no navegador e no celular, conseguem se conectar a ele. O passo a passo está em <a href='/conectar'>Conectar ferramenta de IA ao MCP</a>."}}{{else}}{{t "Não. O WhatsApp MCP fica neste computador, e só programas instalados nele conseguem usá-lo, como o Claude Desktop, o Claude Code, o Codex e o Cursor. O Claude no navegador, o app do celular e o ChatGPT na web rodam na nuvem e não alcançam o seu computador."}}{{end}}</p></div></details>
+<div class="faq__answer"><p>{{if .ServerMode}}{{t "Sim. Este servidor tem um endereço na internet, e as ferramentas de IA que rodam na nuvem, como o Claude no navegador e no celular, conseguem se conectar a ele. O passo a passo está em <a href='/conectar'>Conectar ferramenta de IA ao MCP</a>."}}{{else}}{{t "Não. O WhatsApp MCP fica neste computador, e só programas instalados nele conseguem usá-lo, como o Claude Desktop, o Claude Code, o Codex e o Grok Build. O Claude no navegador, o app do celular e o ChatGPT na web rodam na nuvem e não alcançam o seu computador."}}{{end}}</p></div></details>
 <details class="faq__item"><summary>{{t "A IA pode mandar mensagens sem eu pedir?"}}{{icon "chevron"}}</summary>
 <div class="faq__answer"><p>{{t "Não. Ler e procurar é seguro: mandar, reagir, editar ou apagar uma mensagem só acontece quando você pede."}}</p></div></details>
 <details class="faq__item"><summary>{{if .ServerMode}}{{t "As minhas mensagens saem deste servidor?"}}{{else}}{{t "As minhas mensagens saem deste computador?"}}{{end}}{{icon "chevron"}}</summary>
@@ -785,7 +785,7 @@ without one are that one button, whose question says what happens. */}}
 <p class="busy" data-client-note="claude-code" role="status" hidden></p>
 <p class="busy" data-client-note="codex" role="status" hidden></p>
 {{if or .Setup.Cursor.Configured .Setup.Cursor.Stale}}<ul class="rows" style="margin-top:12px"><li class="row"><span class="row__main"><span class="row__title">Cursor</span><span class="row__meta">{{if .Setup.Cursor.Configured}}{{t "Já usa o endereço novo."}}{{else}}{{t "Ele guarda o endereço com a porta: atualize com um clique."}}{{end}}</span></span>
-{{if not .Setup.Cursor.Configured}}<button class="btn btn--small" type="button" data-add-client="cursor">{{t "Atualizar o Cursor agora"}}</button>{{end}}</li></ul>
+{{if not .Setup.Cursor.Configured}}<button class="btn btn--small" type="button" data-add-client="cursor">{{t "Atualizar o Grok Build agora"}}</button>{{end}}</li></ul>
 <p class="busy" data-client-note="cursor" role="status" hidden></p>{{end}}
 <p class="muted">{{t "Outras ferramentas (Windsurf e outras) guardam o endereço antigo e precisam ser configuradas de novo. Mande isto no chat delas:"}}</p>
 <div class="snippet"><pre class="plain" data-copy><code>{{.Setup.AgentPrompt}}</code></pre></div>

@@ -311,7 +311,7 @@ arquivo (`--key-file`).
   comando `curl` que manda o arquivo para um endereço que vale uma vez, por 15
   minutos, e devolve uma referência `upload:…`; a ferramenta roda o comando e
   envia com essa referência. Isso funciona nas ferramentas que rodam comandos
-  (Claude Code, Codex, Cursor). No Claude Desktop ligado pela ponte
+  (Claude Code, Codex, Grok Build). No Claude Desktop ligado pela ponte
   (`whatsapp-mcp bridge --url`), a ponte manda o arquivo sozinha, sem comando.
   O Claude no navegador e o ChatGPT não rodam comandos nem têm a ponte: para
   eles o arquivo precisa estar num endereço `https`. Veja

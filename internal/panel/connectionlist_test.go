@@ -163,3 +163,31 @@ func TestSaveALocalKey(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// The Cursor is Grok Build now: a tool that connects as cursor-… or grok-…
+// is listed as Grok Build, with Grok's mark, and a key made under the old
+// name shows the new one.
+func TestCursorIsGrokBuild(t *testing.T) {
+	st, ctx := listState(t), context.Background()
+	_ = st.SeeClientUse(ctx, "", "cursor-vscode", "1", time.Now().Add(-time.Hour))
+	_, k, _ := localkey.Create(ctx, st, "Cursor", "cursor", false, time.Now())
+	_ = st.SeeClientUse(ctx, "", "grok-build", "1", time.Now())
+	p := &Panel{State: st}
+	rows := p.connections(ctx, setup{})
+	byID := map[string]Connection{}
+	for _, c := range rows {
+		byID[c.ID] = c
+	}
+	if c := byID["local:"+k.ID]; c.Tool != "Grok Build" || c.Mark != "cursor" {
+		t.Fatalf("the old key: %+v", c)
+	}
+	if c := byID["cursor"]; c.Tool != "Grok Build" || !c.Live {
+		t.Fatalf("Grok Build without a key: %+v (rows %+v)", c, rows)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows: %+v", rows)
+	}
+	if !strings.Contains(string(toolmark("cursor")), "M9.27 15.29") {
+		t.Fatal("not Grok's mark")
+	}
+}

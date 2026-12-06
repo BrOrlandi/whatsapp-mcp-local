@@ -58,6 +58,11 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 
 ### Mudado
 
+- **O Cursor agora é o Grok Build.** O painel chama a ferramenta pelo nome
+  novo, com o ícone do Grok, no Conectar e em Suas conexões. A configuração
+  continua no mesmo arquivo (`~/.cursor/mcp.json`), que o Grok Build lê, no app
+  e no terminal: quem já tinha conectado o Cursor não precisa fazer nada.
+
 - **Uma lista só de conexões.** *Suas conexões*, na primeira página, mostra
   cada acesso numa linha, com o que ele pode fazer, quando foi usado e por
   quais ferramentas, e um *Gerenciar* que renomeia, muda o acesso ou corta. No
