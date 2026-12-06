@@ -79,6 +79,7 @@ var routeAccess = map[string]caller.Access{
 	// The JSON API.
 	"GET /api/status":              caller.PanelAccess,
 	"GET /api/state":               caller.PanelAccess,
+	"GET /api/wait":                caller.PanelAccess,
 	"GET /api/pulse":               caller.PanelAccess,
 	"GET /api/chats":               caller.PanelAccess,
 	"GET /api/chats/{jid}":         caller.PanelAccess,

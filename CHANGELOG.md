@@ -128,6 +128,14 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 - **A conversa com a conta oficial do WhatsApp se chama "WhatsApp"**, como no
   celular, na lista de conversas do painel e para as ferramentas de IA. Antes
   ela aparecia como "+0" (#25).
+- **Servidor: o passo "Espere a conexão" vê a ferramenta que entrou com a
+  senha do painel.** Uma ferramenta que fazia login (o Antigravity, o Claude
+  Code, o Codex, o Grok Build, o conector do Claude) funcionava, mas a tela
+  continuava esperando e depois dizia que ainda não a tinha visto. Agora
+  basta o primeiro pedido dela, até só carregar a lista de funções, com o
+  login aprovado ou a chave criada nesse passo a passo. A conexão também
+  aparece em *Suas conexões* com o ícone da ferramenta, no lugar da inicial do
+  nome.
 
 Inclui o wacli 0.27.0, que volta a mostrar as conversas fixadas no topo da
 lista, aplica as edições que um contato faz nas mensagens de uma conversa

@@ -388,25 +388,17 @@
 
   // ---- waiting for one tool ----
   // The connect flow's last step: the page turns into "connected" once the
-  // tool it is about connects after the page was opened, or, for any other
-  // tool, once one that was not here before does.
+  // tool makes any request after the page was opened. The panel decides
+  // which (wait.go): the access made in this flow, or the tool's own row.
   var waitTool = document.querySelector("[data-wait-tool]");
   if (waitTool) {
-    var toolClient = waitTool.getAttribute("data-wait-tool");
-    var knownClients = (waitTool.getAttribute("data-wait-known") || "").split(" ").filter(Boolean);
-    var waitSince = Number(waitTool.getAttribute("data-wait-since") || 0) * 1000;
-    // Claude Desktop's chats come as claude-ai; its Code tab, as
-    // local-agent-mode-….
-    // Grok Build, the Cursor renamed, may still come as cursor.
-    var prefixes = toolClient === "claude-ai" ? ["claude-ai", "local-agent-mode"] : toolClient === "cursor" ? ["cursor", "grok"] : [toolClient];
+    var toolKey = waitTool.getAttribute("data-wait-tool");
+    var waitSince = waitTool.getAttribute("data-wait-since") || "0";
     var waitResult = document.querySelector("[data-wait-result]");
     var connected = false;
     var checkTool = function () {
-      return api("/api/state").then(function (state) {
-        var hit = (state.clients || []).some(function (c) {
-          if (!toolClient) return knownClients.indexOf(c.name) < 0;
-          return prefixes.some(function (p) { return c.name.indexOf(p) === 0; }) && Date.parse(c.last_seen) >= waitSince;
-        });
+      return api("/api/wait?tool=" + encodeURIComponent(toolKey) + "&since=" + encodeURIComponent(waitSince)).then(function (wait) {
+        var hit = !!wait.connected;
         if (hit && !connected) {
           connected = true;
           window.clearInterval(toolWatch);
@@ -416,7 +408,7 @@
           celebrate(true);
           try { window.sessionStorage.setItem("celebrate", "1"); } catch (e) {}
           window.setTimeout(function () {
-            window.location.replace(window.location.pathname + "?conectado=1");
+            window.location.replace(window.location.pathname + "?conectado=1&via=" + encodeURIComponent(wait.id || ""));
           }, 1800);
         }
         return hit;

@@ -48,8 +48,14 @@ func serveAgent(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 // client does, and returns an access token.
 func accessToken(t *testing.T, h http.Handler, access string) string {
 	t.Helper()
+	return accessTokenAs(t, h, "Test client", access)
+}
+
+// accessTokenAs is accessToken for a client registered under name.
+func accessTokenAs(t *testing.T, h http.Handler, name, access string) string {
+	t.Helper()
 	const redirect = "https://claude.ai/api/mcp/auth_callback"
-	rec := serveAgent(h, outsideRequest("POST", public.RegisterPath, `{"client_name":"Test client","redirect_uris":["`+redirect+`"]}`, nil))
+	rec := serveAgent(h, outsideRequest("POST", public.RegisterPath, `{"client_name":"`+name+`","redirect_uris":["`+redirect+`"]}`, nil))
 	var reg struct {
 		ClientID string `json:"client_id"`
 	}

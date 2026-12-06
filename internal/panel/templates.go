@@ -409,7 +409,7 @@ comes filled in with the tool's (the value passed in). */}}
 nothing once the flow filled it in. */}}
 {{define "keyhint"}}<span data-key-pending>{{tf "Troque %s pela chave que você criou." .Setup.Key}}</span><span data-key-filled hidden>{{t "A sua chave já está no texto."}}</span>{{end}}
 
-{{define "waittool"}}<p class="busy" role="status" data-wait-tool="{{.Tool.Client}}" data-wait-known="{{.Known}}" data-wait-since="{{.Since}}" data-wait-who="{{t .Tool.Who}}"><span class="spinner" aria-hidden="true"></span>{{tf "Esta tela avisa quando %s se conectar." (t .Tool.Who)}}</p>
+{{define "waittool"}}<p class="busy" role="status" data-wait-tool="{{.Tool.Key}}" data-wait-since="{{.Since}}" data-wait-who="{{t .Tool.Who}}"><span class="spinner" aria-hidden="true"></span>{{tf "Esta tela avisa quando %s se conectar." (t .Tool.Who)}}</p>
 <div class="actions waitactions"><button class="btn btn--ghost btn--small" type="button" data-wait-check>{{t "Checar de novo"}}</button>{{if .InSetup}}<form method="post" action="/instalacao/avancar"><input type="hidden" name="to" value="done"><button class="btn btn--ghost btn--small" type="submit">{{t "Pular e ir para o painel"}}</button></form>{{else}}<a class="btn btn--ghost btn--small" href="/">{{t "Voltar para o início"}}</a>{{end}}</div>
 <p class="busy" data-wait-result role="status" hidden></p>{{end}}
 

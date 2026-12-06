@@ -222,6 +222,67 @@ func (s *srvStack) upload(path, credential string, file []byte) (int, map[string
 	return resp.StatusCode, out
 }
 
+// login goes through the OAuth flow as a client registered under name, the
+// panel's password typed on the consent page, and is the access token.
+func (s *srvStack) login(t *testing.T, name, access string) string {
+	t.Helper()
+	const redirect = "https://client.example.com/callback"
+	resp, body := s.do("POST", "/oauth/register", `{"client_name":"`+name+`","redirect_uris":["`+redirect+`"]}`, map[string]string{"Content-Type": "application/json"})
+	var reg struct {
+		ClientID string `json:"client_id"`
+	}
+	if resp.StatusCode != http.StatusCreated || json.Unmarshal([]byte(body), &reg) != nil {
+		t.Fatalf("registration: %d %s", resp.StatusCode, body)
+	}
+	verifier := strings.Repeat("v", 64)
+	sum := sha256.Sum256([]byte(verifier))
+	form := url.Values{"response_type": {"code"}, "client_id": {reg.ClientID}, "redirect_uri": {redirect}, "state": {"s"},
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
+		"resource": {srvOrigin + "/mcp"}}
+	// The consent's first step asks only for the password; the right
+	// one signs the browser in and comes back to the same request.
+	if resp, body := s.do("GET", "/oauth/authorize?"+form.Encode(), "", nil); resp.StatusCode != 200 ||
+		!strings.Contains(body, `name="step" value="password"`) || strings.Contains(body, `name="access"`) {
+		t.Fatalf("the consent's first step: %d %.300s", resp.StatusCode, body)
+	}
+	step := url.Values{"step": {"password"}, "password": {s.password}}
+	for k, v := range form {
+		step[k] = v
+	}
+	resp, _ = s.do("POST", "/oauth/authorize", step.Encode(), map[string]string{"Origin": srvOrigin, "Content-Type": "application/x-www-form-urlencoded"})
+	var session string
+	for _, c := range resp.Cookies() {
+		if c.Name == "whatsapp_mcp_session" {
+			session = c.Name + "=" + c.Value
+		}
+	}
+	if resp.StatusCode != http.StatusSeeOther || session == "" || !strings.HasPrefix(resp.Header.Get("Location"), "/oauth/authorize?") {
+		t.Fatalf("the consent's password: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	// The second step, with that session: the choices, and the code.
+	if resp, body := s.do("GET", resp.Header.Get("Location"), "", map[string]string{"Cookie": session}); resp.StatusCode != 200 ||
+		!strings.Contains(body, `name="access"`) || strings.Contains(body, `type="password"`) {
+		t.Fatalf("the consent's second step: %d %.300s", resp.StatusCode, body)
+	}
+	form.Set("access", access)
+	form.Set("decision", "allow")
+	resp, _ = s.do("POST", "/oauth/authorize", form.Encode(), map[string]string{"Origin": srvOrigin, "Content-Type": "application/x-www-form-urlencoded", "Cookie": session})
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+	if loc == nil || loc.Query().Get("code") == "" || loc.Query().Get("iss") != srvOrigin {
+		t.Fatalf("consent: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	ex := url.Values{"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")}, "client_id": {reg.ClientID},
+		"redirect_uri": {redirect}, "code_verifier": {verifier}, "resource": {srvOrigin + "/mcp"}}
+	resp, body = s.do("POST", "/oauth/token", ex.Encode(), map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &tok) != nil || tok.AccessToken == "" {
+		t.Fatalf("token: %d %s", resp.StatusCode, body)
+	}
+	return tok.AccessToken
+}
+
 func TestServerMode(t *testing.T) {
 	s := srvUp(t)
 	var cookie, key string
@@ -371,70 +432,59 @@ func TestServerMode(t *testing.T) {
 	})
 
 	t.Run("the OAuth login and a tool call with its token", func(t *testing.T) {
-		const redirect = "https://client.example.com/callback"
-		resp, body := s.do("POST", "/oauth/register", `{"client_name":"Integration","redirect_uris":["`+redirect+`"]}`, map[string]string{"Content-Type": "application/json"})
-		var reg struct {
-			ClientID string `json:"client_id"`
-		}
-		if resp.StatusCode != http.StatusCreated || json.Unmarshal([]byte(body), &reg) != nil {
-			t.Fatalf("registration: %d %s", resp.StatusCode, body)
-		}
-		verifier := strings.Repeat("v", 64)
-		sum := sha256.Sum256([]byte(verifier))
-		form := url.Values{"response_type": {"code"}, "client_id": {reg.ClientID}, "redirect_uri": {redirect}, "state": {"s"},
-			"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
-			"resource": {srvOrigin + "/mcp"}}
-		// The consent's first step asks only for the password; the right
-		// one signs the browser in and comes back to the same request.
-		if resp, body := s.do("GET", "/oauth/authorize?"+form.Encode(), "", nil); resp.StatusCode != 200 ||
-			!strings.Contains(body, `name="step" value="password"`) || strings.Contains(body, `name="access"`) {
-			t.Fatalf("the consent's first step: %d %.300s", resp.StatusCode, body)
-		}
-		step := url.Values{"step": {"password"}, "password": {s.password}}
-		for k, v := range form {
-			step[k] = v
-		}
-		resp, _ = s.do("POST", "/oauth/authorize", step.Encode(), map[string]string{"Origin": srvOrigin, "Content-Type": "application/x-www-form-urlencoded"})
-		var session string
-		for _, c := range resp.Cookies() {
-			if c.Name == "whatsapp_mcp_session" {
-				session = c.Name + "=" + c.Value
-			}
-		}
-		if resp.StatusCode != http.StatusSeeOther || session == "" || !strings.HasPrefix(resp.Header.Get("Location"), "/oauth/authorize?") {
-			t.Fatalf("the consent's password: %d %q", resp.StatusCode, resp.Header.Get("Location"))
-		}
-		// The second step, with that session: the choices, and the code.
-		if resp, body := s.do("GET", resp.Header.Get("Location"), "", map[string]string{"Cookie": session}); resp.StatusCode != 200 ||
-			!strings.Contains(body, `name="access"`) || strings.Contains(body, `type="password"`) {
-			t.Fatalf("the consent's second step: %d %.300s", resp.StatusCode, body)
-		}
-		form.Set("access", "read")
-		form.Set("decision", "allow")
-		resp, _ = s.do("POST", "/oauth/authorize", form.Encode(), map[string]string{"Origin": srvOrigin, "Content-Type": "application/x-www-form-urlencoded", "Cookie": session})
-		loc, _ := url.Parse(resp.Header.Get("Location"))
-		if loc == nil || loc.Query().Get("code") == "" || loc.Query().Get("iss") != srvOrigin {
-			t.Fatalf("consent: %d %q", resp.StatusCode, resp.Header.Get("Location"))
-		}
-		ex := url.Values{"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")}, "client_id": {reg.ClientID},
-			"redirect_uri": {redirect}, "code_verifier": {verifier}, "resource": {srvOrigin + "/mcp"}}
-		resp, body = s.do("POST", "/oauth/token", ex.Encode(), map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
-		var tok struct {
-			AccessToken string `json:"access_token"`
-		}
-		if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &tok) != nil || tok.AccessToken == "" {
-			t.Fatalf("token: %d %s", resp.StatusCode, body)
-		}
-		if res := s.tool(tok.AccessToken, "whatsapp_status"); res["isError"] == true {
+		token := s.login(t, "Integration", "read")
+		if res := s.tool(token, "whatsapp_status"); res["isError"] == true {
 			t.Fatalf("whatsapp_status: %v", res)
 		}
 		// Read-only: a send is refused, and so is an upload.
-		res := s.tool(tok.AccessToken, "send_text_message")
+		res := s.tool(token, "send_text_message")
 		if b, _ := json.Marshal(res); res["isError"] != true || !strings.Contains(string(b), "not allowed for this connection") {
 			t.Fatalf("a send with a read-only login: %s", b)
 		}
-		if code, _ := s.upload("/mcp/files", tok.AccessToken, []byte("x")); code != http.StatusForbidden {
+		if code, _ := s.upload("/mcp/files", token, []byte("x")); code != http.StatusForbidden {
 			t.Fatalf("an upload with a read-only login: %d", code)
+		}
+	})
+
+	t.Run("the connect flow's wait sees a login by its first request", func(t *testing.T) {
+		// The page opened after the earlier steps' logins were last used
+		// (the wait counts whole seconds), and before the tool signed in.
+		// The tool registers under its product's name, which no initialize
+		// name starts with, and asks only for the tools list.
+		time.Sleep(1100 * time.Millisecond)
+		since := strconv.FormatInt(time.Now().Unix(), 10)
+		wait := func(tool string) (bool, string) {
+			resp, body := s.do("GET", "/api/wait?tool="+tool+"&since="+since, "", map[string]string{"Cookie": cookie})
+			var w struct {
+				Connected bool   `json:"connected"`
+				ID        string `json:"id"`
+			}
+			if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &w) != nil {
+				t.Fatalf("/api/wait: %d %s", resp.StatusCode, body)
+			}
+			return w.Connected, w.ID
+		}
+		if ok, _ := wait("antigravity"); ok {
+			t.Fatal("the wait ended before the tool came")
+		}
+		token := s.login(t, "Google Antigravity", "full")
+		if ok, _ := wait("antigravity"); ok {
+			t.Fatal("the wait ended on the sign-in alone, before any request")
+		}
+		resp, _ := s.do("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+			map[string]string{"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "Authorization": "Bearer " + token})
+		if resp.StatusCode != 200 {
+			t.Fatalf("tools/list: %d", resp.StatusCode)
+		}
+		ok, id := wait("antigravity")
+		if !ok || !strings.HasPrefix(id, "login:") {
+			t.Fatalf("the wait did not see the login: %v %q", ok, id)
+		}
+		if ok, _ := wait("claude-code"); ok {
+			t.Error("Antigravity's login ended Claude Code's wait")
+		}
+		if resp, _ := s.do("GET", "/api/wait?tool=antigravity&since="+since, "", nil); resp.StatusCode == 200 {
+			t.Error("/api/wait answers without a session")
 		}
 	})
 

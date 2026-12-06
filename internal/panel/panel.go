@@ -247,6 +247,7 @@ func (p *Panel) Register(mux httpserver.Mux) {
 
 	mux.HandleFunc("GET /api/status", p.api(p.apiStatus))
 	mux.HandleFunc("GET /api/state", p.api(p.apiState))
+	mux.HandleFunc("GET /api/wait", p.api(p.apiWait))
 	mux.HandleFunc("GET /api/pulse", p.api(p.apiPulse))
 	mux.HandleFunc("GET /api/chats", p.api(p.apiChats))
 	mux.HandleFunc("GET /api/chats/{jid}", p.api(p.apiConversation))
@@ -1106,16 +1107,18 @@ func (p *Panel) connectTool(w http.ResponseWriter, r *http.Request) (string, any
 	}
 	set := p.setup(r.Context())
 	conns := p.connections(r.Context(), set)
-	// Any other tool is one that was not here when the page was made.
-	var known []string
-	if seen, err := p.State.Clients(r.Context()); err == nil {
-		for _, c := range seen {
-			known = append(known, c.Name)
-		}
-	}
 	l := p.layout(r, g.Title, "conectar", s)
 	l.LiveKey = ""
 	live := toolState(g, conns) == "live"
+	// The wait ended on a row (apiWait), which may not say this tool's name:
+	// a login under a name no tool is known by.
+	done := false
+	if r.URL.Query().Get("conectado") == "1" {
+		done = live
+		for _, c := range conns {
+			done = done || (c.ID == r.URL.Query().Get("via") && c.Live)
+		}
+	}
 	return "conectarferramenta", struct {
 		layout
 		Tool  guide
@@ -1125,10 +1128,9 @@ func (p *Panel) connectTool(w http.ResponseWriter, r *http.Request) (string, any
 		// good news then, and the way back.
 		Done         bool
 		InSetup      bool
-		Known        string
 		Since        int64
 		Verification string
-	}{l, g, set, live, live && r.URL.Query().Get("conectado") == "1", step == 2, strings.Join(known, " "), time.Now().Unix(), verificationPrompt}
+	}{l, g, set, live, done, step == 2, time.Now().Unix(), verificationPrompt}
 }
 
 func (p *Panel) whatsapp(w http.ResponseWriter, r *http.Request) (string, any) {

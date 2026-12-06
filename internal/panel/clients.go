@@ -158,6 +158,10 @@ type Connection struct {
 	Configured bool
 	Live       bool
 	LastUsed   time.Time
+	// CreatedAt is when the access was made, or, for a tool without one,
+	// when it first came: the connect flow waits for one made after its
+	// page opened (waitHit).
+	CreatedAt time.Time
 	// Credential is "local", "key" or "login"; empty for a tool without one.
 	Credential string
 	ReadOnly   bool
@@ -662,7 +666,7 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 	if keys, err := p.State.LocalKeys(ctx); err == nil {
 		claimed := map[string]bool{}
 		for _, k := range keys {
-			c := Connection{ID: "local:" + k.ID, Tool: k.Name, Credential: "local", ReadOnly: k.ReadOnly, Renamable: true, Key: k.Tool}
+			c := Connection{ID: "local:" + k.ID, Tool: k.Name, Credential: "local", ReadOnly: k.ReadOnly, Renamable: true, Key: k.Tool, CreatedAt: k.CreatedAt}
 			// A key made when Grok Build was still the Cursor.
 			if k.Tool == "cursor" && k.Name == "Cursor" {
 				c.Tool = toolTitle("cursor")
@@ -688,7 +692,11 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 		}
 		if logins, err := list(ctx); err == nil {
 			for _, l := range logins {
-				c := Connection{ID: "login:" + l.ID, Tool: l.ClientName, Credential: "login", ReadOnly: l.ReadOnly, Renamable: true}
+				// Every use of a login comes under the name the tool registered
+				// ("Google Antigravity"), not the one it gives at initialize:
+				// that name says which tool it is.
+				c := Connection{ID: "login:" + l.ID, Tool: l.ClientName, Credential: "login", ReadOnly: l.ReadOnly, Renamable: true,
+					Key: loginTool(l.ClientName), CreatedAt: l.CreatedAt}
 				if label, _ := p.State.AccessLabel(ctx, c.ID); label != "" {
 					c.Tool = label
 				}
@@ -700,7 +708,7 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 		if keys, err := public.Keys(ctx, p.State, time.Now()); err == nil {
 			for _, k := range keys {
 				c := Connection{ID: "key:" + k.ID, Tool: k.Name, Credential: "key", ReadOnly: k.ReadOnly, Renamable: true,
-					Expired: k.Expired, ExpiresAt: k.ExpiresAt}
+					Expired: k.Expired, ExpiresAt: k.ExpiresAt, CreatedAt: k.CreatedAt}
 				if label, _ := p.State.AccessLabel(ctx, c.ID); label != "" {
 					c.Tool = label
 				}
@@ -743,7 +751,7 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 		if !configured && !ok {
 			return
 		}
-		bare = append(bare, Connection{Key: key, ID: key, Tool: tool, Mark: key, Version: c.Version, Configured: configured, Live: ok, LastUsed: c.LastSeen})
+		bare = append(bare, Connection{Key: key, ID: key, Tool: tool, Mark: key, Version: c.Version, Configured: configured, Live: ok, LastUsed: c.LastSeen, CreatedAt: c.FirstSeen})
 	}
 	add("claude-desktop", "Claude Desktop", configured["claude-desktop"], "claude-ai")
 	add("claude-code", "Claude Code", configured["claude-code"], "claude-code")
@@ -752,7 +760,7 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 	add("antigravity", "Antigravity", configured["antigravity"], antigravityClient)
 	for name, c := range byName {
 		bare = append(bare, Connection{Key: "client:" + name, ID: "client:" + name, Tool: p.toolLabel(ctx, name), Mark: markFor("", name),
-			Version: c.Version, Live: true, LastUsed: c.LastSeen, Renamable: true})
+			Version: c.Version, Live: true, LastUsed: c.LastSeen, CreatedAt: c.FirstSeen, Renamable: true})
 	}
 	sort.SliceStable(bare, func(i, j int) bool { return bare[i].LastUsed.After(bare[j].LastUsed) })
 	if p.AskNewTools(ctx) {
@@ -784,6 +792,30 @@ func guideKeyOf(name string) string {
 		}
 	}
 	return ""
+}
+
+// loginTool is the connect flow's key of the tool an OAuth login is, by the
+// name the tool registered with, or "". Those names are the product's, in
+// words: Antigravity registers as "Google Antigravity", Claude Code as
+// "Claude Code (whatsapp)", the Claude connector as "Claude". The name a
+// tool gives at initialize (guideKeyOf) is checked too, for a tool that
+// registers under it.
+func loginTool(name string) string {
+	n := strings.ToLower(strings.Join(strings.Fields(name), " "))
+	n = strings.TrimPrefix(n, "google ")
+	switch {
+	case strings.HasPrefix(n, "claude code"), strings.HasPrefix(n, "claude-code"):
+		return "claude-code"
+	case n == "claude" || strings.HasPrefix(n, "claude.ai") || strings.HasPrefix(n, "claude ai") || strings.HasPrefix(n, "claudeai") || strings.HasPrefix(n, "claude-ai"):
+		return "claude-desktop"
+	case strings.HasPrefix(n, "codex"):
+		return "codex"
+	case strings.HasPrefix(n, "grok"), strings.HasPrefix(n, "cursor"):
+		return "cursor"
+	case strings.HasPrefix(n, "antigravity"):
+		return "antigravity"
+	}
+	return guideKeyOf(n)
 }
 
 // markFor is the logo of a row: its tool's, when the connect flow knows it,

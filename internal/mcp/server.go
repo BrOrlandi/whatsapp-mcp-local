@@ -332,6 +332,7 @@ func (s *Server) Handle(ctx context.Context, body []byte) []byte {
 		s.diag.Count("mcp_ping")
 		return encode(req.ID, map[string]any{}, nil)
 	case "tools/list":
+		s.noteUse(ctx)
 		s.diag.Event("mcp", "tools_list", diag.Fields{"client": s.clientOf(ctx)})
 		return encode(req.ID, map[string]any{"tools": toolsFor(caller.From(ctx))}, nil)
 	case "tools/call":

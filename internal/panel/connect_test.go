@@ -20,10 +20,9 @@ func renderTool(t *testing.T, g guide, set setup, l layout) string {
 		Live         bool
 		Done         bool
 		InSetup      bool
-		Known        string
 		Since        int64
 		Verification string
-	}{l, g, set, false, false, false, "", 1, verificationPrompt}); err != nil {
+	}{l, g, set, false, false, false, 1, verificationPrompt}); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()
@@ -49,7 +48,7 @@ func TestConnectStepsSeenFromOutsideTheServer(t *testing.T) {
 	}
 	l := layout{Active: "conectar", Remote: true, ServerMode: true, PublicMCP: "https://wa.example.com/mcp"}
 	want := map[string][]string{
-		"claude-desktop": {"Adicionar conector personalizado", "<code>https://wa.example.com/mcp</code>", "senha do painel", `data-wait-tool="claude-ai"`},
+		"claude-desktop": {"Adicionar conector personalizado", "<code>https://wa.example.com/mcp</code>", "senha do painel", `data-wait-tool="claude-desktop"`},
 		"claude-code": {"claude mcp add --scope user --transport http whatsapp https://wa.example.com/mcp --header &#39;Authorization: Bearer SUA_CHAVE&#39;",
 			`name="name" maxlength="60" required autocomplete="off" spellcheck="false" value="Claude Code"`},
 		"codex": {"~/.codex/config.toml", "url = &#34;https://wa.example.com/mcp&#34;",
