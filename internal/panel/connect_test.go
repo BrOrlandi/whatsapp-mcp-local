@@ -111,8 +111,8 @@ func TestConnectStepsOnThisComputer(t *testing.T) {
 // fields of the "Criar uma chave" modal, and that step holds the next one
 // until the key exists; every snippet after it carries the key's place, for
 // the page to fill in. Claude Code, Codex and "Outra ferramenta" first choose
-// how they come in, the key checked; the next step has a keyless version too,
-// shown when the panel's password is chosen.
+// how they come in, the panel's password checked; the next step has a keyless
+// version too, shown when the panel's password is chosen.
 func TestTheKeyIsMadeInTheFlowWhereTheToolDoesNotSignIn(t *testing.T) {
 	t.Setenv("HOME", "/data")
 	p := &Panel{PublicURL: "https://wa.example.com", Endpoint: func() string { return "http://127.0.0.1:47821/mcp" }}
@@ -163,9 +163,9 @@ func TestTheKeyIsMadeInTheFlowWhereTheToolDoesNotSignIn(t *testing.T) {
 			}
 			continue
 		}
-		// The choice comes first, the key checked; the key's form is the
+		// The choice comes first, the panel's password checked; the key's form is the
 		// key's version of the step, and the sign-in has its own words.
-		password, key := strings.Index(first, `name="entry" value="login">`), strings.Index(first, `name="entry" value="key" checked>`)
+		password, key := strings.Index(first, `name="entry" value="login" checked>`), strings.Index(first, `name="entry" value="key">`)
 		keyPart, loginPart := strings.Index(first, `data-entry="key"`), strings.Index(first, `data-entry="login"`)
 		if password < 0 || key < password || keyPart < key || strings.Index(first, "data-create-key") < keyPart ||
 			loginPart < strings.Index(first, "data-key-made") || !strings.Contains(first, "Como a ferramenta vai entrar?") ||

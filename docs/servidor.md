@@ -236,8 +236,8 @@ dois jeitos de uma ferramenta entrar:
   mesmo (nome e *Completo* ou *Só leitura*, como em *Criar uma chave*), e o
   passo seguinte já traz o comando ou o trecho com ela. No Claude Code, no
   Codex e em *Outra ferramenta*, o primeiro passo pergunta antes *Como a
-  ferramenta vai entrar?*: *Com uma chave* (o padrão) ou *Com a senha do
-  painel*. Pela senha, não há chave: o passo seguinte traz o comando ou o
+  ferramenta vai entrar?*: *Com a senha do painel* (o padrão) ou *Com uma
+  chave*. Pela senha, não há chave: o passo seguinte traz o comando ou o
   texto só com o endereço, e a ferramenta entra pelo login. Qualquer
   ferramenta que faça o login padrão do MCP serve; se a página da senha não
   abrir, volte e escolha a chave. O Grok Build e o Antigravity ficam só com a

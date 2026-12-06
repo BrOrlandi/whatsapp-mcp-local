@@ -354,14 +354,14 @@ configures it, with Completo marked: the choice goes with its key. */}}
 {{/* The server mode's first step, for a tool that does not sign in by
 default: the key is made right here, shown once and filled into the next
 steps, and the next step waits for it (app.js, data-key-required). A tool that
-may sign in (guide.MaySignIn) first chooses how it comes in, the key checked:
+may sign in (guide.MaySignIn) first chooses how it comes in, the panel's password checked:
 the choice shows the key's form or the sign-in's words here, and the next step
 carries both versions (data-entry), the one not chosen hidden by the style,
 with or without the script. Signing in, the next step is not held. */}}
 {{define "keystep"}}<li class="flowstep">{{if .Tool.MaySignIn}}<h2 class="flowstep__title" id="entrada">{{t "Como a ferramenta vai entrar?"}}</h2>
 <div class="stack choices" role="radiogroup" aria-labelledby="entrada" data-entry-pick>
-<label class="check"><input type="radio" name="entry" value="login"><span><strong>{{t "Com a senha do painel"}}</strong><span class="check__hint">{{t "A ferramenta abre uma página deste servidor. Precisa suportar login."}}</span></span></label>
-<label class="check"><input type="radio" name="entry" value="key" checked><span><strong>{{t "Com uma chave"}}</strong><span class="check__hint">{{t "Funciona com qualquer ferramenta."}}</span></span></label>
+<label class="check"><input type="radio" name="entry" value="login" checked><span><strong>{{t "Com a senha do painel"}}</strong><span class="check__hint">{{t "A ferramenta abre uma página deste servidor. Precisa suportar login."}}</span></span></label>
+<label class="check"><input type="radio" name="entry" value="key"><span><strong>{{t "Com uma chave"}}</strong><span class="check__hint">{{t "Funciona com qualquer ferramenta."}}</span></span></label>
 </div>
 <div class="entry" data-entry="key">{{template "keyintro" .}}
 {{template "keyform" .}}</div>

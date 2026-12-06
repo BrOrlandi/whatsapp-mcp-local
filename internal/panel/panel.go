@@ -1028,9 +1028,9 @@ var guides = []guide{
 // 2026-12-06: one way for them all, the one that always works).
 func (g guide) SignsIn() bool { return g.Key == "claude-desktop" }
 
-// MaySignIn is a tool that comes in with a key by default but can sign in
-// instead: the first step asks how it comes in ("Com uma chave", checked, or
-// "Com a senha do painel"), and the next one shows the command or the text
+// MaySignIn is a tool that can sign in instead of using a key: the first step
+// asks how it comes in ("Com a senha do painel", checked, or "Com uma
+// chave"), and the next one shows the command or the text
 // for that way. Claude Code and Codex sign in with this app's login (dynamic
 // registration, a loopback return address), and so does any other tool that
 // does the standard MCP sign-in, so "Outra ferramenta" offers it too, with the
