@@ -291,6 +291,13 @@ func definitions() []any {
 			}, "required": []string{"chat_jid"}},
 		},
 		map[string]any{
+			"name":        "mark_chat_unread",
+			"description": "Mark a conversation as unread for this account, as \"Mark as unread\" does on the phone; the phone shows it as unread too. Only how this account displays the chat changes: nothing is sent and the other side sees nothing. To undo it without telling the sender, call mark_chat_read with receipts false.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
+				"chat_jid": stringSchema("JID of the conversation."),
+			}, "required": []string{"chat_jid"}},
+		},
+		map[string]any{
 			"name":        "send_typing",
 			"description": "Show \"typing…\" (or \"recording audio…\") in a conversation, for example while a reply is being prepared, or stop showing it. WhatsApp clears it by itself after a few seconds and when a message is sent.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{

@@ -57,6 +57,7 @@ func TestNamesAndChatIDsAreAcceptedAsInV180(t *testing.T) {
 		{"forward_message", map[string]any{"message_id": "M1", "to": "Lucas"}, "messages forward --chat " + testMae + " --id M1 --to Lucas"},
 		{"send_typing", map[string]any{"to": "Mãe"}, "presence typing --to Mãe"},
 		{"mark_chat_read", map[string]any{"chat_jid": "Mãe"}, "chats mark-read --chat Mãe"},
+		{"mark_chat_unread", map[string]any{"chat_jid": "Mãe"}, "chats mark-unread --chat Mãe"},
 		{"organise_chat", map[string]any{"chat_jid": "Mãe", "action": "archive"}, "chats archive --chat Mãe"},
 		{"get_chat_messages", map[string]any{"chat_jid": "Mãe"}, "messages list --chat Mãe"},
 		{"search_messages", map[string]any{"query": "almoço", "chat_jid": "Mãe"}, "--chat Mãe"},

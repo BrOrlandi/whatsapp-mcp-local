@@ -71,7 +71,8 @@ log fica em `build/integration/`. Tudo verde é condição para publicar.
    sem `dry_run`), imagem, documento e áudio feitos no Mac de testes (`sips`,
    `say`), `download_media` com link, `transcribe_audio`, `save_transcript` (a busca
    acha o texto salvo), `purge_media` da conversa, `sync_history`,
-   `mark_chat_read` e a prévia de `delete_message`, que não apaga. Cada envio
+   `mark_chat_unread` seguido de `mark_chat_read` (sem confirmação de leitura,
+   a conversa volta como estava) e a prévia de `delete_message`, que não apaga. Cada envio
    devolve em `chat_jid` a conversa como as leituras a conhecem. No fim, tudo
    o que foi mandado é apagado para todos.
 6. **Transcrição:** os áudios de `integration/testdata/audio/` (feitos com a

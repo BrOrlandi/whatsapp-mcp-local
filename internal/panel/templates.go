@@ -1235,6 +1235,20 @@ in the desktop app saves it in Downloads (its window cannot download). */}}
 {{end}}</form>
 </div></div></div>
 
+{{/* Feedback: two links that open an e-mail to the project, already
+addressed, with the version, the system and the mode in the body, and the
+address, to copy or to open Gmail's compose page filled in the same way. In
+the desktop app, app.js hands them to the system (the window opens no mail
+program by itself), and /api/abrir lets a mailto: or a Gmail compose through
+only to this address and the logs' one. */}}
+{{with .FeedbackEmail}}<section class="card" id="feedback">
+<div class="card__head"><h2 class="card__title">{{icon "chat"}}{{t "Feedback e sugestões"}}</h2></div>
+<div class="card__body stack">
+<p class="muted">{{t "Conte o que achou do WhatsApp MCP ou peça algo que ele ainda não faz. Os botões abrem um e-mail já endereçado, com a versão do app."}} <span class="tip" tabindex="0" aria-describedby="tip-feedback"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-feedback">{{t "Os botões abrem o seu programa de e-mail; o endereço abre o Gmail no navegador. Além do que você escrever, o e-mail leva só a versão do app, o sistema e se ele roda num computador ou num servidor."}}</span></span></p>
+<div class="snippet snippet--mail"><pre class="plain" data-copy><code><a href="{{gmailCompose . $.ServerMode}}" target="_blank" rel="noopener" data-feedback-gmail>{{.}}</a></code></pre></div>
+<div class="actions"><a class="btn btn--ghost btn--small" href="{{feedbackMail . "feedback" $.ServerMode}}" data-feedback>{{t "Enviar feedback"}}</a><a class="btn btn--quiet btn--small" href="{{feedbackMail . "feature" $.ServerMode}}" data-feedback-feature>{{t "Pedir uma funcionalidade"}}</a></div>
+</div></section>{{end}}
+
 {{if .App}}
 <section class="card" id="dados">
 <div class="card__head"><h2 class="card__title">{{icon "folder"}}{{t "Dados"}}</h2></div>

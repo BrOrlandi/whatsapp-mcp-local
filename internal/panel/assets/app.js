@@ -899,8 +899,8 @@
     var link = event.target.closest && event.target.closest("a[href]");
     if (!link) return;
     var href = link.getAttribute("href");
-    // The support address too (the logs dialog): the window opens no mail
-    // program by itself.
+    // The project's addresses too (the logs dialog, the feedback card): the
+    // window opens no mail program by itself.
     if (!/^(https?:\/\/|mailto:)/i.test(href)) return;
     event.preventDefault();
     post("/api/abrir", { url: href }).catch(function () {});
