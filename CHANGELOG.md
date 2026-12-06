@@ -4,12 +4,12 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), com versões em
 [SemVer](https://semver.org/lang/pt-BR/).
 
-## [Não lançado]
+## [1.10.0] - 2026-12-06
 
 ### Adicionado
 
 - **Cada ferramenta de IA com o seu próprio acesso, também no computador.**
-  Ao conectar o Claude Desktop, o Claude Code, o Codex ou o Cursor, você
+  Ao conectar o Claude Desktop, o Claude Code, o Codex ou o Grok Build, você
   escolhe o que a ferramenta pode fazer: *Completo* (ler, buscar, enviar e
   organizar) ou *Só leitura* (vê e busca, mas não envia, não apaga e não mexe
   em grupos). O app escreve na configuração dela uma chave só dela, e o nível
@@ -37,7 +37,6 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   arquivo e guardando uma cópia dele antes. Como nas outras ferramentas, você
   escolhe *Completo* ou *Só leitura*, e ele ganha uma chave só dele em *Suas
   conexões*.
-
 - **Servidor: enviar um arquivo que está no seu computador.** Antes, uma
   ferramenta de IA ligada ao servidor só conseguia mandar uma foto ou um
   documento que já estivesse num endereço `https` na internet. Agora, quando
@@ -90,7 +89,6 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   novo, com o ícone do Grok, no Conectar e em Suas conexões. A configuração
   continua no mesmo arquivo (`~/.cursor/mcp.json`), que o Grok Build lê, no app
   e no terminal: quem já tinha conectado o Cursor não precisa fazer nada.
-
 - **Uma lista só de conexões.** *Suas conexões*, na primeira página, mostra
   cada acesso numa linha, com o que ele pode fazer, quando foi usado e por
   quais ferramentas, e um *Gerenciar* que renomeia, muda o acesso ou corta. No
@@ -104,7 +102,6 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   linha de comando (`whatsapp-mcp apikey list`; o `--json` não muda). No
   servidor, o acesso de um login ou de uma chave agora muda em *Gerenciar*,
   sem precisar criar outro.
-
 - **"Baixar a versão nova" abre a página de download do site.** Onde o app não
   se atualiza sozinho (no Linux instalado pelo `.deb`), o botão agora leva a
   [whatsappmcp.com.br/download](https://whatsappmcp.com.br/download), que
@@ -961,6 +958,7 @@ A primeira versão do WhatsApp MCP como app.
 
 Inclui o wacli 0.20.0.
 
+[1.10.0]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.10.0
 [1.9.7]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.9.7
 [1.9.6]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.9.6
 [1.9.5]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.9.5
