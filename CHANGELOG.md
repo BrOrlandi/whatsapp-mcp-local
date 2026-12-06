@@ -132,8 +132,8 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   senha do painel.** Uma ferramenta que fazia login (o Antigravity, o Claude
   Code, o Codex, o Grok Build, o conector do Claude) funcionava, mas a tela
   continuava esperando e depois dizia que ainda não a tinha visto. Agora
-  basta o primeiro pedido dela, até só carregar a lista de funções, com o
-  login aprovado ou a chave criada nesse passo a passo. A conexão também
+  basta o primeiro pedido dela, até só carregar a lista de funções: qualquer
+  conexão nova que aparecer e for usada com a tela aberta conta. A conexão também
   aparece em *Suas conexões* com o ícone da ferramenta, no lugar da inicial do
   nome.
 

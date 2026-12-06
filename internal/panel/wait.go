@@ -3,7 +3,6 @@ package panel
 import (
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/i18n"
@@ -15,16 +14,12 @@ import (
 // conexões, a key's or a login's by the access itself, which marks its use
 // before the request is even read.
 //
-// The tool is known by its access, not by the name it gives: a login comes
-// under the name it registered ("Google Antigravity"), which no tool's
-// initialize name starts with. A row counts when, since the page opened:
-//   - the access was made and used: the key of the flow's first step, the
-//     login approved in the browser, the key the panel wrote here; unless
-//     the row is plainly another known tool's (two flows open at once). A
-//     tool without one counts only in the flow for any other tool: in a
-//     known tool's, a newcomer with no key is not tied to the flow;
-//   - or a row of this very tool was used (a tool without a key, a login
-//     approved before).
+// A row counts when it was used since the page opened and either:
+//   - it is new, made or first seen since then: any connection that shows
+//     up while the page is open is taken as the one being set up, whatever
+//     its name or tool, with a key or a login or neither;
+//   - or it is this very tool's (a login approved before, a tool coming
+//     back).
 //
 // A URL of its own for each flow (/mcp?c=…) would name the connection too,
 // but it would stay in the tool's configuration for good, and a login's
@@ -38,11 +33,7 @@ func waitHit(tool string, since time.Time, conns []Connection) (Connection, bool
 		if !c.Live || c.LastUsed.Before(since) {
 			continue
 		}
-		known := c.Key != "" && !strings.HasPrefix(c.Key, "client:")
-		if tool != "outra" && c.Key == tool {
-			return c, true
-		}
-		if (c.Credential != "" || tool == "outra") && !c.CreatedAt.IsZero() && !c.CreatedAt.Before(since) && (!known || c.Key == tool) {
+		if !c.CreatedAt.Before(since) || (tool != "outra" && c.Key == tool) {
 			return c, true
 		}
 	}

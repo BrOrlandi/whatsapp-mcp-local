@@ -15,7 +15,8 @@ import (
 // Antigravity signs in with the panel's password (it registers as "Google
 // Antigravity") and asks only for the tools list. The wait ends on that
 // login, the page after it says connected, and the login's row in Suas
-// conexões carries Antigravity's logo. Claude Code's wait does not end.
+// conexões carries Antigravity's logo. Any flow's wait ends on it: a new
+// connection counts whatever tool it is.
 func TestTheConnectFlowSeesASignInByItsFirstRequest(t *testing.T) {
 	d := startServerMode(t, true)
 	h := d.PublicHandler()
@@ -56,8 +57,8 @@ func TestTheConnectFlowSeesASignInByItsFirstRequest(t *testing.T) {
 	if !ok || !strings.HasPrefix(id, "login:") {
 		t.Fatalf("the wait did not see the login: %v %q", ok, id)
 	}
-	if ok, _ := wait("claude-code"); ok {
-		t.Error("Antigravity's login ended Claude Code's wait")
+	if ok, _ := wait("claude-code"); !ok {
+		t.Error("a new login did not end another flow's wait")
 	}
 	if rec := page("/conectar/antigravity?conectado=1&via=" + url.QueryEscape(id)); rec.Code != 200 || !strings.Contains(rec.Body.String(), "data-connected") {
 		t.Errorf("the page after the wait: %d", rec.Code)

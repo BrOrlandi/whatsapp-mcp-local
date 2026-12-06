@@ -116,47 +116,57 @@ func TestWaitEndsOnTheLocalKeyTheFlowWrote(t *testing.T) {
 	}
 }
 
-// Another tool's traffic does not end the wait: one with an access made
-// before the page, a login of another known tool made meanwhile, or a tool
-// without a key.
-func TestWaitIgnoresOtherTools(t *testing.T) {
+// Only what was there before the page opened is left out: an access made
+// before and used now, a tool seen before, a login of another tool made
+// before. This tool's own old login, used now, is the tool coming back.
+func TestWaitIgnoresWhatWasThereBefore(t *testing.T) {
 	st, ctx := listState(t), context.Background()
 	p := &Panel{State: st, PublicURL: "https://wa.example.com"}
 	since := time.Now().Add(-time.Minute)
 	_, old, _ := public.CreateKey(ctx, st, "Automação", false, since.Add(-time.Hour))
 	_ = st.TouchAPIKey(ctx, old.ID, since.Add(5*time.Second))
 	_ = st.SeeClientUse(ctx, "key:"+old.ID, "n8n", "1", since.Add(5*time.Second))
-	login(t, st, "c_cc", "Claude Code (whatsapp)", since.Add(time.Second))
+	login(t, st, "c_cc", "Claude Code (whatsapp)", since.Add(-time.Hour))
 	_ = st.TouchConnection(ctx, "c_cc", since.Add(5*time.Second))
 	login(t, st, "c_old", "Google Antigravity", since.Add(-time.Hour))
-	_ = st.SeeClientUse(ctx, "", "codex-mcp-client", "1", since.Add(5*time.Second))
 	_ = st.SeeClientUse(ctx, "", "windsurf", "1", since.Add(-time.Hour))
 	_ = st.SeeClientUse(ctx, "", "windsurf", "1", since.Add(5*time.Second))
-	if ok, id := waitFor(t, p, "antigravity", since); ok {
-		t.Fatalf("another tool ended Antigravity's wait: %q", id)
+	for _, tool := range []string{"antigravity", "outra"} {
+		if ok, id := waitFor(t, p, tool, since); ok {
+			t.Fatalf("%s's wait ended on %q", tool, id)
+		}
 	}
-	// The other tool's flow: a key of before and a tool seen before are not
-	// new, and the rest are known tools.
-	if ok, id := waitFor(t, p, "outra", since); ok {
-		t.Fatalf("the other tool's wait ended on %q", id)
-	}
-	// A newcomer without a key ends only the other tool's flow: in a known
-	// tool's, nothing ties it to the flow.
-	_ = st.SeeClientUse(ctx, "", "mcp-inspector", "1", since.Add(7*time.Second))
-	if ok, id := waitFor(t, p, "antigravity", since); ok {
-		t.Fatalf("a newcomer without a key ended Antigravity's wait: %q", id)
-	}
-	if ok, id := waitFor(t, p, "outra", since); !ok || id != "client:mcp-inspector" {
-		t.Fatalf("the other tool's wait: %v %q", ok, id)
-	}
-	// Claude Code's own flow ends on its login.
-	if ok, id := waitFor(t, p, "claude-code", since); !ok || id != "login:c_cc" {
-		t.Fatalf("Claude Code's wait: %v %q", ok, id)
-	}
-	// An old Antigravity login used now is Antigravity coming back.
 	_ = st.TouchConnection(ctx, "c_old", since.Add(6*time.Second))
 	if ok, id := waitFor(t, p, "antigravity", since); !ok || id != "login:c_old" {
 		t.Fatalf("Antigravity's own login: %v %q", ok, id)
+	}
+	if ok, id := waitFor(t, p, "outra", since); ok {
+		t.Fatalf("the other tool's wait ended on an old login: %q", id)
+	}
+}
+
+// Any connection that shows up and is used while the page is open ends the
+// wait, whatever tool it is: a login another tool registered, or a tool
+// without a key.
+func TestWaitCountsAnyNewConnection(t *testing.T) {
+	st, ctx := listState(t), context.Background()
+	p := &Panel{State: st, PublicURL: "https://wa.example.com"}
+	since := time.Now().Add(-time.Minute)
+	login(t, st, "c_cc", "Claude Code (whatsapp)", since.Add(time.Second))
+	_ = st.TouchConnection(ctx, "c_cc", since.Add(5*time.Second))
+	for _, tool := range []string{"antigravity", "claude-code", "outra"} {
+		if ok, id := waitFor(t, p, tool, since); !ok || id != "login:c_cc" {
+			t.Fatalf("%s's wait on a new login: %v %q", tool, ok, id)
+		}
+	}
+
+	st2 := listState(t)
+	p2 := &Panel{State: st2, PublicURL: "https://wa.example.com"}
+	_ = st2.SeeClientUse(ctx, "", "mcp-inspector", "1", since.Add(7*time.Second))
+	for _, tool := range []string{"antigravity", "outra"} {
+		if ok, id := waitFor(t, p2, tool, since); !ok || id != "client:mcp-inspector" {
+			t.Fatalf("%s's wait on a newcomer without a key: %v %q", tool, ok, id)
+		}
 	}
 }
 

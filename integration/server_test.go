@@ -480,8 +480,9 @@ func TestServerMode(t *testing.T) {
 		if !ok || !strings.HasPrefix(id, "login:") {
 			t.Fatalf("the wait did not see the login: %v %q", ok, id)
 		}
-		if ok, _ := wait("claude-code"); ok {
-			t.Error("Antigravity's login ended Claude Code's wait")
+		// Any new connection used with the page open counts, whatever tool.
+		if ok, _ := wait("claude-code"); !ok {
+			t.Error("a new login did not end another flow's wait")
 		}
 		if resp, _ := s.do("GET", "/api/wait?tool=antigravity&since="+since, "", nil); resp.StatusCode == 200 {
 			t.Error("/api/wait answers without a session")
