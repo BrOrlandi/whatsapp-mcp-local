@@ -201,6 +201,11 @@ os testes. O instalador do Windows não é assinado.
     do `transcribe_audio`;
   - [ ] `scripts/site-dados/ferramentas.json`: gerar de novo
     (`scripts/site-telas.sh`), com a descrição nova do `transcribe_audio`.
+- **Na 1.10, junto com a release: o site do servidor diz os níveis novos.**
+  A página de permitir acesso passou a dizer *Completo* e *Só leitura*; até a
+  1.10 sair, o site ainda descreve a 1.9. No mesmo push da release:
+  - [ ] `site/servidor/index.html` (e `en`/`es`): "tudo, ou só ler" vira
+    "Completo ou Só leitura".
 - **A imagem Docker do modo servidor:** o `scripts/release.sh` confere logo no
   começo, antes de compilar ou notarizar qualquer coisa, que o Docker está
   rodando e guarda imagens de duas plataformas (o armazenamento containerd).

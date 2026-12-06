@@ -12,6 +12,7 @@ import (
 const darkPalette = `
 --bg:#0a1513;--surface:#11211d;--surface-soft:#152b26;--surface-sunken:#0d1b18;--border:#23413a;--border-strong:#2f544b;
 --text:#e4f1ec;--text-soft:#cbe0d8;--muted:#a7c0b8;
+--tile-ink-bg:var(--surface-soft);--tile-ink:var(--text);
 --brand:#2fc9a0;--brand-strong:#4adcb4;--brand-ink:#04211b;--brand-soft:#123029;
 --accent:#e8c860;--accent-soft:#2d2610;
 --danger:#ffaea7;--danger-bg:#361917;--danger-border:#67312e;
@@ -57,6 +58,7 @@ const baseCSS = `*,*::before,*::after{box-sizing:border-box}
 color-scheme:light dark;
 --bg:#eef3f1;--surface:#fff;--surface-soft:#f4f9f7;--surface-sunken:#e9f0ed;--border:#dbe6e1;--border-strong:#c3d5cd;
 --text:#10241c;--text-soft:#2c443d;--muted:#54695f;
+--tile-ink-bg:#000;--tile-ink:#fff;
 --brand:#0b6b5d;--brand-strong:#08776a;--brand-ink:#fff;--brand-soft:#e3f3ef;
 --accent:#7d5e00;--accent-soft:#f8eec4;
 --danger:#96201f;--danger-bg:#fdeceb;--danger-border:#f0c6c3;
@@ -280,6 +282,8 @@ input+.actions,.reveal+.actions,input+.muted,.reveal+.muted{margin-top:16px}
 .row--waiting .tool-mark{background:var(--warn-bg);color:var(--warn)}
 .tool-mark--logo,.row--waiting .tool-mark--logo{background:var(--surface-soft);color:var(--text)}
 .tool-mark .icon{width:22px;height:22px}
+/* A mark drawn in white for a dark tile (the Orca): white on black in both themes. */
+.tool-mark--orca,.row--waiting .tool-mark--orca{background:var(--tile-ink-bg);color:var(--tile-ink);border-color:var(--tile-ink-bg)}
 /* The primary action is a button, not a banner: stretched across the column
    it read as a section header. It stays the width of its own label. */
 .hero{display:flex;justify-content:center;margin:0 0 22px}

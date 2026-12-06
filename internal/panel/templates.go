@@ -358,7 +358,7 @@ seen, changed and cut. */}}
 {{range $i, $c := .Connections}}{{if .FirstBare}}</ul>
 <p class="rows__subtitle">{{if $.ServerMode}}{{t "Neste servidor"}}{{else}}{{t "Neste computador"}}{{end}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-sem-chave"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-sem-chave">{{t "Ferramentas que usam o WhatsApp sem uma chave própria, como todas as conectadas antes desta versão. Elas têm acesso completo. Em Gerenciar, você pode dar a uma delas uma chave própria e escolher o que ela pode fazer."}}</span></span></p>
 <ul class="rows">{{end}}<li class="row{{if not .Live}} row--waiting{{end}}">
-{{if .Mark}}<span class="tool-mark tool-mark--logo" aria-hidden="true">{{toolmark .Mark}}</span>{{else}}<span class="tool-mark" aria-hidden="true">{{initial .Tool}}</span>{{end}}
+{{if .Mark}}<span class="tool-mark tool-mark--logo tool-mark--{{.Mark}}" aria-hidden="true">{{toolmark .Mark}}</span>{{else}}<span class="tool-mark" aria-hidden="true">{{initial .Tool}}</span>{{end}}
 <span class="row__main"><span class="row__title">{{.Tool}}</span>
 <span class="row__meta">{{.Summary}}{{with .Version}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-versao-{{$i}}"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-versao-{{$i}}">{{$c.Tool}} {{.}}</span></span>{{end}}</span></span>
 {{if .Expired}}<span class="pill pill--warn">{{t "Expirada"}}</span>{{else if .Live}}<span class="pill pill--ok">{{t "Conectada"}}</span>{{else if .Configured}}<span class="pill pill--warn">{{t "Aguardando"}}</span>{{end}}
