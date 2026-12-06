@@ -747,18 +747,31 @@ func describeCheckPT(c mcp.Check, s snapshot) (string, string) {
 		}
 		return i18n.N("Conexão"), text
 	case "receiving":
-		if a.NewestIncoming == nil {
+		if a.NewestIncoming == nil && a.NewestReceipt == nil {
 			return i18n.N("Recebendo mensagens"), i18n.T("Nenhuma mensagem guardada ainda. A primeira sincronização pode estar em andamento.")
 		}
-		text := i18n.Tf("Última mensagem recebida %s; %d na última hora, %d em 24 horas.", relativeSince(*a.NewestIncoming), a.LastHour, a.LastDay)
-		switch c.Status {
-		case "warn":
+		text := i18n.T("Nenhuma mensagem recebida ainda.")
+		if a.NewestIncoming != nil {
+			text = i18n.Tf("Última mensagem recebida %s; %d na última hora, %d em 24 horas.", relativeSince(*a.NewestIncoming), a.LastHour, a.LastDay)
+		}
+		// A delivery confirmation newer than any message is what shows the
+		// connection receives, on an account nobody writes to.
+		if r := a.NewestReceipt; r != nil && (a.NewestIncoming == nil || r.After(*a.NewestIncoming)) {
+			text += " " + i18n.Tf("O WhatsApp confirmou a entrega de uma mensagem sua %s.", relativeSince(*r))
+		}
+		switch {
+		case c.Status == "warn" && mcp.QuietAccount(a):
+			text += " " + i18n.T("Esta conta recebe pouco, então um silêncio longo é normal. Para conferir, peça para alguém mandar uma mensagem.")
+		case c.Status == "warn":
 			text += " " + i18n.T("Mais quieto que o normal: comum de madrugada. Para ter certeza, peça para alguém mandar uma mensagem.")
-		case "fail":
+		case c.Status == "fail":
 			text += " " + i18n.T("Um dia inteiro sem mensagens costuma indicar que não está recebendo.")
 		}
 		return i18n.N("Recebendo mensagens"), text
 	case "coverage":
+		if mcp.QuietAccount(a) {
+			return i18n.N("Cobertura"), i18n.T("Esta conta recebe pouco, então períodos sem nenhuma mensagem são normais.")
+		}
 		if c.Status == "ok" {
 			return i18n.N("Cobertura"), i18n.T("Sem lacunas nos últimos 7 dias.")
 		}

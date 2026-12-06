@@ -56,6 +56,15 @@ type healthInputs struct {
 
 const defaultMaxSilence = 6 * time.Hour
 
+// quietBelow is how many incoming messages in 30 days make an account a busy
+// one, about one a day: below it a day of silence, or a window with no
+// message, is just nobody writing.
+const quietBelow = 30
+
+// QuietAccount says the account receives too few messages for a silence to
+// mean the device stopped receiving.
+func QuietAccount(a index.Activity) bool { return a.IncomingMonth < quietBelow }
+
 // Health runs the checks. maxSilence is how long without an incoming message
 // still counts as healthy; zero means the default.
 func (s *Server) Health(ctx context.Context, maxSilence time.Duration) Health {
@@ -134,18 +143,36 @@ func evaluate(in healthInputs) Health {
 	}
 
 	a := in.Activity
+	quiet := QuietAccount(a)
+	// A delivery or read receipt reaches this device the way a message does,
+	// so on an account nobody writes to it is the proof that it receives.
+	newest := a.NewestIncoming
+	if r := a.NewestReceipt; r != nil && (newest == nil || r.After(*newest)) {
+		newest = r
+	}
 	switch {
 	case in.ActivityErr != nil:
 		add("receiving", "fail", in.ActivityErr.Error(), "pair WhatsApp with wacli auth")
-	case a.NewestIncoming == nil:
+	case newest == nil:
 		add("receiving", "warn", "no message from anyone has been stored yet", "the first sync after pairing may still be running; check again in a few minutes")
 	default:
-		age := in.Now.Sub(*a.NewestIncoming)
-		detail := fmt.Sprintf("last message received %s ago (%s); %d messages in the last hour, %d in 24 hours",
-			round(age), a.NewestIncoming.Local().Format("2006-01-02 15:04"), a.LastHour, a.LastDay)
+		age := max(in.Now.Sub(*newest), 0)
+		detail := "no message from anyone has been stored yet"
+		if t := a.NewestIncoming; t != nil {
+			detail = fmt.Sprintf("last message received %s ago (%s); %d messages in the last hour, %d in 24 hours",
+				round(max(in.Now.Sub(*t), 0)), t.Local().Format("2006-01-02 15:04"), a.LastHour, a.LastDay)
+		}
+		detail += fmt.Sprintf("; %d received in 30 days", a.IncomingMonth)
+		if r := a.NewestReceipt; r != nil {
+			detail += fmt.Sprintf("; WhatsApp last confirmed the delivery or reading of a message this account sent %s ago", round(max(in.Now.Sub(*r), 0)))
+		}
 		switch {
 		case age <= in.MaxSilence:
 			add("receiving", "ok", detail, "")
+		case quiet:
+			// Nobody writing is the likelier story than a device that stopped
+			// receiving: the sync check says whether it is connected.
+			add("receiving", "warn", detail, "this account receives few messages, so a long silence is normal; to be sure, have someone send this account a message and check again")
 		case age <= 24*time.Hour:
 			add("receiving", "warn", detail, "quiet for longer than usual: normal overnight or in a quiet account; to be sure, have someone send this account a message and check again")
 		default:
@@ -153,7 +180,10 @@ func evaluate(in healthInputs) Health {
 		}
 	}
 
-	if len(in.Gaps) > 0 {
+	switch {
+	case len(in.Gaps) > 0 && quiet:
+		add("coverage", "ok", fmt.Sprintf("%d window(s) in the last 7 days with no message in any conversation, which is normal for an account that receives few messages", len(in.Gaps)), "")
+	case len(in.Gaps) > 0:
 		longest := in.Gaps[0]
 		for _, g := range in.Gaps {
 			if g.Hours > longest.Hours {
@@ -163,7 +193,7 @@ func evaluate(in healthInputs) Health {
 		add("coverage", "warn", fmt.Sprintf("%d window(s) in the last 7 days with no message in any conversation; the longest is %.0f hours from %s",
 			len(in.Gaps), longest.Hours, longest.From.Local().Format("2006-01-02 15:04")),
 			"these are usually a closed laptop; messages from them arrive if WhatsApp still had them queued, and whatsapp_status lists them")
-	} else if a.NewestAny != nil {
+	case a.NewestAny != nil:
 		add("coverage", "ok", "no silent windows in the last 7 days", "")
 	}
 

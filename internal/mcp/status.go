@@ -37,15 +37,26 @@ func (s *Server) status(ctx context.Context, _ arguments) map[string]any {
 		report["note"] = "sync is paused while an operation that needs the store runs (" + sync.PausedFor + "); it restarts on its own"
 	}
 
+	// On an account that receives few messages, a silent day or window is
+	// nobody writing, not a stopped sync.
+	activity, actErr := s.index.Activity(ctx, time.Now())
+	quiet := actErr == nil && QuietAccount(activity)
 	if coverage, err := s.index.Coverage(ctx); err == nil {
 		report["index"] = coverage
-		if coverage.Newest != nil && time.Since(*coverage.Newest) > 24*time.Hour && sync.State == "connected" {
+		newest := coverage.Newest
+		if r := activity.NewestReceipt; r != nil && (newest == nil || r.After(*newest)) {
+			newest = r
+		}
+		if newest != nil && time.Since(*newest) > 24*time.Hour && sync.State == "connected" && !quiet {
 			problems = append(problems, "no message arrived in over a day although sync is connected")
 		}
 	}
 	if gaps, err := s.index.Gaps(ctx, gapThreshold, 30*24*time.Hour, 10); err == nil && len(gaps) > 0 {
 		report["unknown_windows"] = gaps
 		report["unknown_windows_note"] = "windows of the last 30 days in which no conversation received anything, the shape a stopped sync (a closed laptop) leaves; sync_history cannot fill a window that has no later message in the same chat"
+		if quiet {
+			report["unknown_windows_note"] = "windows of the last 30 days in which no conversation received anything; this account receives few messages, so most are likely just quiet; sync_history cannot fill a window that has no later message in the same chat"
+		}
 	}
 
 	if job := s.historyStatus(); job != nil {

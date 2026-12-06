@@ -126,6 +126,13 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 
 ### Corrigido
 
+- **Uma conta que recebe pouca mensagem não aparece mais como com
+  problema.** A aba Status (e a verificação de saúde) dizia que o WhatsApp não
+  estava recebendo depois de um dia sem mensagem de ninguém, mesmo conectado.
+  Agora a confirmação de entrega das suas mensagens também conta como prova de
+  que está recebendo, e numa conta que recebe pouco um silêncio longo vira só
+  um aviso, com a dica de pedir para alguém mandar uma mensagem; os períodos
+  sem mensagem também deixam de aparecer como lacunas nessa conta.
 - **A transcrição neste computador funciona em qualquer Windows.** O programa
   de transcrição do Windows precisava de um componente da Microsoft (o runtime
   do Visual C++) que um Windows novo não tem, e aí não abria. Agora ele é um

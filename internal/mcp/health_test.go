@@ -17,7 +17,7 @@ func healthy(now time.Time) healthInputs {
 		Uptime:        3 * time.Hour,
 		Authenticated: true,
 		Sync:          wacli.Status{State: "connected", Since: now.Add(-3 * time.Hour), Delegate: true},
-		Activity:      index.Activity{NewestIncoming: &last, NewestAny: &last, LastHour: 12, LastDay: 140},
+		Activity:      index.Activity{NewestIncoming: &last, NewestAny: &last, LastHour: 12, LastDay: 140, IncomingMonth: 2500},
 	}
 }
 
@@ -73,6 +73,23 @@ func TestHealthVerdicts(t *testing.T) {
 		{name: "a whole day without messages", mutate: func(in *healthInputs) {
 			in.Activity.NewestIncoming = hoursAgo(30)
 		}, want: "fail", failing: "receiving", checkWant: "fail"},
+		{name: "a busy account's receipts still arriving", mutate: func(in *healthInputs) {
+			in.Activity.NewestIncoming = hoursAgo(30)
+			in.Activity.NewestReceipt = hoursAgo(1)
+		}, want: "ok"},
+		{name: "a quiet account silent for weeks while connected", mutate: func(in *healthInputs) {
+			in.Activity = index.Activity{NewestIncoming: hoursAgo(19 * 24), NewestAny: hoursAgo(30), IncomingMonth: 1}
+		}, want: "warn", failing: "receiving", checkWant: "warn"},
+		{name: "a quiet account whose sends get delivered", mutate: func(in *healthInputs) {
+			in.Activity = index.Activity{NewestIncoming: hoursAgo(19 * 24), NewestAny: hoursAgo(2), NewestReceipt: hoursAgo(2), IncomingMonth: 1}
+		}, want: "ok"},
+		{name: "a quiet account nobody ever wrote to, with receipts", mutate: func(in *healthInputs) {
+			in.Activity = index.Activity{NewestAny: hoursAgo(1), NewestReceipt: hoursAgo(1)}
+		}, want: "ok"},
+		{name: "silent windows on a quiet account", mutate: func(in *healthInputs) {
+			in.Activity.IncomingMonth = 3
+			in.Gaps = []index.Gap{{From: now.Add(-50 * time.Hour), Until: now.Add(-15 * time.Hour), Hours: 35}}
+		}, want: "ok"},
 		{name: "empty store right after pairing", mutate: func(in *healthInputs) {
 			in.Activity = index.Activity{}
 		}, want: "warn", failing: "receiving", checkWant: "warn"},

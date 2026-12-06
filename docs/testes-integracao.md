@@ -50,8 +50,8 @@ log fica em `build/integration/`. Tudo verde é condição para publicar.
 **O que ela confere**, na ordem:
 
 1. **HTTP:** `/healthz`, `/api/status` (a versão é a compilada, `next` é
-   `ready`), `/health` (só a verificação `receiving` pode falhar, porque a conta
-   de teste recebe pouco), as páginas do painel sem sobra de template, as
+   `ready`), `/health` (nenhuma verificação falha: numa conta que recebe pouco,
+   como a de teste, um silêncio longo é só um aviso), as páginas do painel sem sobra de template, as
    leituras da API, os logs de suporte e a recusa de um pedido de outra origem.
 2. **Protocolo MCP:** `initialize` com instruções, `ping` e `tools/list`, que
    tem de ser exatamente a lista de `expectedTools` em
