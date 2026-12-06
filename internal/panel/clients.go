@@ -130,6 +130,10 @@ type setup struct {
 	LoginCommand      string
 	CodexLoginCommand string
 	LoginAgentPrompt  string
+	// CursorLoginJSON and AntigravityLoginJSON are Grok Build's and
+	// Antigravity's entries without a key: the address alone.
+	CursorLoginJSON      string
+	AntigravityLoginJSON string
 }
 
 // Connection is one row of "Suas conexões": one access to the WhatsApp. A
@@ -569,8 +573,9 @@ func (p *Panel) setup(ctx context.Context) setup {
 }
 
 // remoteSetup is the steps for a tool on another computer, reaching the
-// server by its public address with a key made in the flow (the Claude
-// connector signs in instead: guide.SignsIn). The paths are
+// server by its public address, signing in with the panel's password or with
+// a key made in the flow (guide.MaySignIn; the Claude connector only signs
+// in: guide.SignsIn). The paths are
 // the ones on that computer, written the way its owner knows them; the
 // server's own files and programs are never looked at.
 func (p *Panel) remoteSetup() setup {
@@ -581,6 +586,8 @@ func (p *Panel) remoteSetup() setup {
 		"url": addr, "headers": map[string]string{"Authorization": bearer}}}}, "", "  ")
 	antigravity, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{ServerName: map[string]any{
 		"serverUrl": addr, "headers": map[string]string{"Authorization": bearer}}}}, "", "  ")
+	cursorLogin, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{ServerName: map[string]any{"url": addr}}}, "", "  ")
+	antigravityLogin, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{ServerName: map[string]any{"serverUrl": addr}}}, "", "  ")
 	return setup{
 		Remote:   true,
 		Key:      key,
@@ -588,16 +595,18 @@ func (p *Panel) remoteSetup() setup {
 		Command:  "claude " + shellJoin([]string{"mcp", "add", "--scope", "user", "--transport", "http", ServerName, addr, "--header", "Authorization: " + bearer}),
 		// The ChatGPT and Codex apps do not see a variable set in a terminal,
 		// so the key goes in the file, as a header.
-		CodexTOML:         "[mcp_servers." + ServerName + "]\nurl = \"" + addr + "\"\nhttp_headers = { \"Authorization\" = \"" + bearer + "\" }\n",
-		CodexPath:         "~/.codex/config.toml",
-		LoginCommand:      "claude " + shellJoin([]string{"mcp", "add", "--scope", "user", "--transport", "http", ServerName, addr}),
-		CodexLoginCommand: "codex " + shellJoin([]string{"mcp", "add", ServerName, "--url", addr}),
-		CursorJSON:        string(cursor),
-		CursorPath:        "~/.cursor/mcp.json",
-		AntigravityJSON:   string(antigravity),
-		AntigravityPath:   "~/.gemini/config/mcp_config.json",
-		AgentPrompt:       remoteAgentPrompt(addr, key),
-		LoginAgentPrompt:  remoteLoginAgentPrompt(addr),
+		CodexTOML:            "[mcp_servers." + ServerName + "]\nurl = \"" + addr + "\"\nhttp_headers = { \"Authorization\" = \"" + bearer + "\" }\n",
+		CodexPath:            "~/.codex/config.toml",
+		LoginCommand:         "claude " + shellJoin([]string{"mcp", "add", "--scope", "user", "--transport", "http", ServerName, addr}),
+		CodexLoginCommand:    "codex " + shellJoin([]string{"mcp", "add", ServerName, "--url", addr}),
+		CursorJSON:           string(cursor),
+		CursorPath:           "~/.cursor/mcp.json",
+		AntigravityJSON:      string(antigravity),
+		AntigravityPath:      "~/.gemini/config/mcp_config.json",
+		AgentPrompt:          remoteAgentPrompt(addr, key),
+		LoginAgentPrompt:     remoteLoginAgentPrompt(addr),
+		CursorLoginJSON:      string(cursorLogin),
+		AntigravityLoginJSON: string(antigravityLogin),
 	}
 }
 

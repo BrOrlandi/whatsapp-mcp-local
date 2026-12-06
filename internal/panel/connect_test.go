@@ -110,9 +110,9 @@ func TestConnectStepsOnThisComputer(t *testing.T) {
 // key anywhere. Every other tool makes its key in the first step, with the
 // fields of the "Criar uma chave" modal, and that step holds the next one
 // until the key exists; every snippet after it carries the key's place, for
-// the page to fill in. Claude Code, Codex and "Outra ferramenta" first choose
-// how they come in, the panel's password checked; the next step has a keyless
-// version too, shown when the panel's password is chosen.
+// the page to fill in. Every one of them first chooses how it comes in, the
+// panel's password checked; the next step has a keyless version too, shown
+// when the panel's password is chosen.
 func TestTheKeyIsMadeInTheFlowWhereTheToolDoesNotSignIn(t *testing.T) {
 	t.Setenv("HOME", "/data")
 	p := &Panel{PublicURL: "https://wa.example.com", Endpoint: func() string { return "http://127.0.0.1:47821/mcp" }}
@@ -124,6 +124,10 @@ func TestTheKeyIsMadeInTheFlowWhereTheToolDoesNotSignIn(t *testing.T) {
 		"codex":       {"<code>codex mcp add whatsapp --url https://wa.example.com/mcp</code>", "codex mcp login whatsapp"},
 		"outra": {"<code>https://wa.example.com/mcp</code>", "- URL: https://wa.example.com/mcp",
 			"o login OAuth do próprio servidor, sem chave e sem cabeçalho", "volte e escolha Com uma chave"},
+		"cursor": {"~/.cursor/mcp.json", `&#34;url&#34;: &#34;https://wa.example.com/mcp&#34;
+    }`, "pede a senha do painel", "volte e escolha Com uma chave"},
+		"antigravity": {"~/.gemini/config/mcp_config.json", `&#34;serverUrl&#34;: &#34;https://wa.example.com/mcp&#34;
+    }`, "pede a senha do painel", "volte e escolha Com uma chave"},
 	}
 	for _, g := range guides {
 		if g.SignsIn() != (g.Key == "claude-desktop") {

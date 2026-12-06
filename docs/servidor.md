@@ -231,17 +231,21 @@ dois jeitos de uma ferramenta entrar:
   É o jeito do Claude no navegador e no celular e do ChatGPT.
 - **Com uma chave:** você cria uma chave no painel, e a ferramenta a manda em
   cada pedido. É o jeito das ferramentas que não fazem login (scripts, n8n,
-  alguns agentes) e o padrão do *Conectar ferramenta de IA* para o Claude
-  Code, o Codex, o Grok Build e as outras: o primeiro passo cria a chave ali
-  mesmo (nome e *Completo* ou *Só leitura*, como em *Criar uma chave*), e o
-  passo seguinte já traz o comando ou o trecho com ela. No Claude Code, no
-  Codex e em *Outra ferramenta*, o primeiro passo pergunta antes *Como a
-  ferramenta vai entrar?*: *Com a senha do painel* (o padrão) ou *Com uma
-  chave*. Pela senha, não há chave: o passo seguinte traz o comando ou o
-  texto só com o endereço, e a ferramenta entra pelo login. Qualquer
-  ferramenta que faça o login padrão do MCP serve; se a página da senha não
-  abrir, volte e escolha a chave. O Grok Build e o Antigravity ficam só com a
-  chave.
+  alguns agentes).
+
+No *Conectar ferramenta de IA*, o primeiro passo de cada ferramenta (Claude
+Code, Codex, Grok Build, Antigravity e *Outra ferramenta*) pergunta *Como a
+ferramenta vai entrar?*: *Com a senha do painel* (o padrão) ou *Com uma
+chave*. Pela senha, não há chave: o passo seguinte traz o comando, o trecho
+do arquivo ou o texto só com o endereço (no Grok Build, só `url`; no
+Antigravity, só `serverUrl`), e a ferramenta entra pelo login. Qualquer
+ferramenta que faça o login padrão do MCP serve; se a página da senha não
+abrir, volte e escolha a chave. Com a chave, o primeiro passo cria a chave ali
+mesmo (nome e *Completo* ou *Só leitura*, como em *Criar uma chave*), e o
+passo seguinte já traz o comando ou o trecho com ela. O Antigravity, depois da
+aprovação, pode pedir que você cole nele um código mostrado no navegador. Só o
+Claude (o conector, no navegador, no celular e no app) entra sempre pelo
+login, sem a escolha.
 
 Na página de autorização, o que aparece em destaque é o endereço para onde
 você volta depois de aprovar, como `claude.ai`. O nome que o aplicativo dá a

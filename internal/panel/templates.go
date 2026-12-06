@@ -278,18 +278,26 @@ configures it, with Completo marked: the choice goes with its key. */}}
 {{else if and (eq .Tool.Key "cursor") .Setup.Remote}}
 {{template "keystep" .}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Grok Build"}}</h2>
-<p class="muted">{{tf "Abra o arquivo abaixo, que o Grok Build também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}} {{template "keyhint" .}}</p>
+<div data-entry="key"><p class="muted">{{tf "Abra o arquivo abaixo, que o Grok Build também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.CursorPath}}</span></div>
-<pre data-copy><code>{{.Setup.CursorJSON}}</code></pre></div></li>
+<pre data-copy><code>{{.Setup.CursorJSON}}</code></pre></div></div>
+<div data-entry="login"><p class="muted">{{tf "Abra o arquivo abaixo, que o Grok Build também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}}</p>
+<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.CursorPath}}</span></div>
+<pre data-copy><code>{{.Setup.CursorLoginJSON}}</code></pre></div>
+<p class="muted">{{t "Depois, quando o Grok Build se conectar, abre uma página deste servidor que pede a senha do painel. Se essa página não abrir, volte e escolha Com uma chave."}}</p></div></li>
 <li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
 <p class="muted">{{t "Feche o Grok Build e abra de novo: só assim ele carrega o WhatsApp."}}</p>
 {{template "waittool" .}}</li>
 {{else if and (eq .Tool.Key "antigravity") .Setup.Remote}}
 {{template "keystep" .}}
 <li class="flowstep"><h2 class="flowstep__title">{{t "Adicione o WhatsApp ao Antigravity"}}</h2>
-<p class="muted">{{tf "Abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}} {{template "keyhint" .}}</p>
+<div data-entry="key"><p class="muted">{{tf "Abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}} {{template "keyhint" .}}</p>
 <div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.AntigravityPath}}</span></div>
-<pre data-copy><code>{{.Setup.AntigravityJSON}}</code></pre></div></li>
+<pre data-copy><code>{{.Setup.AntigravityJSON}}</code></pre></div></div>
+<div data-entry="login"><p class="muted">{{tf "Abra o arquivo abaixo, que o Antigravity também abre pelas configurações de MCP dele, e cole o texto. Se já houver outros servidores no arquivo, acrescente só o trecho <code>\"%s\"</code> dentro de <code>mcpServers</code>, sem apagar o resto." serverName}}</p>
+<div class="snippet"><div class="snippet__head"><span class="snippet__title">{{.Setup.AntigravityPath}}</span></div>
+<pre data-copy><code>{{.Setup.AntigravityLoginJSON}}</code></pre></div>
+<p class="muted">{{t "Depois, quando o Antigravity se conectar, abre uma página deste servidor que pede a senha do painel; se ele pedir um código depois de você aprovar, copie o do navegador e cole nele. Se essa página não abrir, volte e escolha Com uma chave."}}</p></div></li>
 <li class="flowstep"><h2 class="flowstep__title">{{t "Espere a conexão"}}</h2>
 <p class="muted">{{t "Feche o Antigravity e abra de novo: só assim ele carrega o WhatsApp."}}</p>
 {{template "waittool" .}}</li>
@@ -351,13 +359,13 @@ configures it, with Completo marked: the choice goes with its key. */}}
 </div>
 {{template "foot" .}}{{end}}
 
-{{/* The server mode's first step, for a tool that does not sign in by
-default: the key is made right here, shown once and filled into the next
-steps, and the next step waits for it (app.js, data-key-required). A tool that
-may sign in (guide.MaySignIn) first chooses how it comes in, the panel's password checked:
-the choice shows the key's form or the sign-in's words here, and the next step
-carries both versions (data-entry), the one not chosen hidden by the style,
-with or without the script. Signing in, the next step is not held. */}}
+{{/* The server mode's first step: the tool chooses how it comes in
+(guide.MaySignIn, every tool but the Claude connector), the panel's password
+checked. The key is made right here, shown once and filled into the next
+steps, and the next step waits for it (app.js, data-key-required); the next
+step carries both versions (data-entry), the one not chosen hidden by the
+style, with or without the script. Signing in, the next step is not held.
+The key-only branch is kept for a tool that could never sign in. */}}
 {{define "keystep"}}<li class="flowstep">{{if .Tool.MaySignIn}}<h2 class="flowstep__title" id="entrada">{{t "Como a ferramenta vai entrar?"}}</h2>
 <div class="stack choices" role="radiogroup" aria-labelledby="entrada" data-entry-pick>
 <label class="check"><input type="radio" name="entry" value="login" checked><span><strong>{{t "Com a senha do painel"}}</strong><span class="check__hint">{{t "A ferramenta abre uma página deste servidor. Precisa suportar login."}}</span></span></label>

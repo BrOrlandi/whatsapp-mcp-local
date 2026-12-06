@@ -1023,20 +1023,20 @@ var guides = []guide{
 
 // SignsIn is whether the tool, on another computer, reaches the server mode
 // by its login (the panel's password, in the browser) rather than a key: only
-// the Claude connector. Every other tool gets a key, made in the flow's first
-// step, which holds the next step until the key exists (Bruno's call,
-// 2026-12-06: one way for them all, the one that always works).
+// the Claude connector. Every other tool chooses in the flow's first step
+// between the panel's password and a key made right there (MaySignIn).
 func (g guide) SignsIn() bool { return g.Key == "claude-desktop" }
 
 // MaySignIn is a tool that can sign in instead of using a key: the first step
 // asks how it comes in ("Com a senha do painel", checked, or "Com uma
-// chave"), and the next one shows the command or the text
-// for that way. Claude Code and Codex sign in with this app's login (dynamic
-// registration, a loopback return address), and so does any other tool that
-// does the standard MCP sign-in, so "Outra ferramenta" offers it too, with the
-// key as the way back when no page opens. Grok Build and Antigravity are not
-// known to: key only.
-func (g guide) MaySignIn() bool { return g.Key == "claude-code" || g.Key == "codex" || g.Key == "outra" }
+// chave"), and the next one shows the command, the file's entry or the text
+// for that way. Every tool but the Claude connector (which only signs in):
+// Claude Code and Codex sign in with this app's login (dynamic registration,
+// a loopback return address), Grok Build and Antigravity say they do the
+// standard MCP sign-in too, and so may any other tool. The key stays as the
+// way back when no page opens (Bruno's call, 2026-12-06: the panel's
+// password first, for every tool).
+func (g guide) MaySignIn() bool { return !g.SignsIn() }
 
 // toolChoice is a guide with where its tool stands: live, configured or "".
 type toolChoice struct {
