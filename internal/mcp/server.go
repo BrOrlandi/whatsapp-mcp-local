@@ -77,21 +77,28 @@ type Server struct {
 // does not show up as a connected tool.
 const CheckClient = "whatsapp-mcp-check"
 
-// seeClient records a client's use, at most every half minute per client.
+// seeClient records a client's use, at most every half minute per access
+// and client: in clients, by name, as 1.9 lists it (so a 1.9 opened again
+// still shows the tool), and in client_uses, by the access it came through
+// (a key, a login, a local key, or none), as the connections list counts.
 func (s *Server) seeClient(ctx context.Context, name, version string) {
 	// A test of the bridge (the panel's prompt runs one) is not a tool.
 	if s.state == nil || name == "" || name == CheckClient {
 		return
 	}
+	access := caller.From(ctx).Access()
+	key := access + "\x00" + name
 	s.clientsMu.Lock()
-	last := s.touched[name]
+	last := s.touched[key]
 	if version == "" && time.Since(last) < 30*time.Second {
 		s.clientsMu.Unlock()
 		return
 	}
-	s.touched[name] = time.Now()
+	s.touched[key] = time.Now()
 	s.clientsMu.Unlock()
-	_ = s.state.SeeClient(context.WithoutCancel(ctx), name, version, time.Now())
+	ctx, now := context.WithoutCancel(ctx), time.Now()
+	_ = s.state.SeeClient(ctx, name, version, now)
+	_ = s.state.SeeClientUse(ctx, access, name, version, now)
 }
 
 func (s *Server) noteInitialize(ctx context.Context, params json.RawMessage) {
@@ -106,7 +113,7 @@ func (s *Server) noteInitialize(ctx context.Context, params json.RawMessage) {
 	if name == "" {
 		return
 	}
-	if hint := caller.From(ctx).Client; hint != "" {
+	if hint := clientHint(ctx); hint != "" {
 		s.clientsMu.Lock()
 		s.clients[hint] = name
 		s.clientsMu.Unlock()
@@ -115,7 +122,7 @@ func (s *Server) noteInitialize(ctx context.Context, params json.RawMessage) {
 }
 
 func (s *Server) noteUse(ctx context.Context) {
-	hint := caller.From(ctx).Client
+	hint := clientHint(ctx)
 	if hint == "" {
 		return
 	}
@@ -126,6 +133,17 @@ func (s *Server) noteUse(ctx context.Context) {
 		name = clientName(ctx, "")
 	}
 	s.seeClient(ctx, name, "")
+}
+
+// clientHint is the transport's hint for a caller, with the access it came
+// through: two tools with the same User-Agent, each with its own key, are
+// two clients.
+func clientHint(ctx context.Context) string {
+	c := caller.From(ctx)
+	if c.Client == "" {
+		return ""
+	}
+	return c.Access() + "\x00" + c.Client
 }
 
 // clientName is the name a client's use is recorded under. A tool that
@@ -190,14 +208,13 @@ func (s *Server) Diag() *diag.Log { return s.diag }
 // gave at initialize, or the transport's hint (the bridge's header, an HTTP
 // client's User-Agent).
 func (s *Server) clientOf(ctx context.Context) string {
-	hint := caller.From(ctx).Client
 	s.clientsMu.Lock()
-	name := s.clients[hint]
+	name := s.clients[clientHint(ctx)]
 	s.clientsMu.Unlock()
 	if name != "" {
 		return name
 	}
-	return truncate(hint, 80)
+	return truncate(caller.From(ctx).Client, 80)
 }
 
 // toolArgs are the arguments of a call worth a diagnostic line: which chat,

@@ -33,6 +33,38 @@ type Options struct {
 	// Register adds further routes, such as the control panel. Each one
 	// must be classified in routeAccess.
 	Register func(Mux)
+	// LocalKey resolves a bearer sent by a program on this computer: found
+	// when it is shaped like a local key, valid when that key is live
+	// (localkey.Checker.Check). Nil when there are no local keys.
+	LocalKey func(ctx context.Context, bearer string) (who caller.Caller, found, valid bool)
+}
+
+// localCaller settles who a request on the local listener is, before the
+// MCP, an upload or the health report answer it. A live local key makes
+// the caller that key's tool, with what it may do, and stands for the old
+// token too; a local key that was cut, or is unknown, is refused; anything
+// else keeps the rule from before local keys: the old token, when one is
+// set. A caller from the public listener passes unchanged: its key or
+// login was checked there. ok is false when the request is refused.
+func (o Options) localCaller(r *http.Request) (*http.Request, bool) {
+	who := caller.From(r.Context())
+	if who.Kind != caller.Local || who.Window {
+		return r, true
+	}
+	bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	bearer = strings.TrimSpace(bearer)
+	if o.LocalKey != nil && bearer != "" {
+		if key, found, valid := o.LocalKey(r.Context(), bearer); found {
+			if !valid {
+				return r, false
+			}
+			return r.WithContext(caller.With(r.Context(), key)), true
+		}
+	}
+	if o.Token != "" && !validToken(r, o.Token) {
+		return r, false
+	}
+	return r, true
 }
 
 // Mux is where routes are registered: an *http.ServeMux, or the recorder
@@ -73,9 +105,10 @@ func RoutesWithPatterns(server *mcp.Server, opts Options) (*http.ServeMux, []str
 			http.Error(w, "this MCP endpoint accepts POST", http.StatusMethodNotAllowed)
 			return
 		}
-		// The token is the local listener's; on the public address the
-		// caller was already checked by its key or login.
-		if opts.Token != "" && caller.From(r.Context()).Kind == caller.Local && !validToken(r, opts.Token) {
+		// The token and the local keys are the local listener's; on the
+		// public address the caller was already checked by its key or login.
+		r, ok := opts.localCaller(r)
+		if !ok {
 			server.Diag().Event("mcp", "token_refused", map[string]any{"user_agent": truncate(r.UserAgent(), 80)})
 			w.Header().Set("WWW-Authenticate", `Bearer realm="whatsapp-mcp-local"`)
 			http.Error(w, "missing or wrong bearer token", http.StatusUnauthorized)
@@ -99,7 +132,8 @@ func RoutesWithPatterns(server *mcp.Server, opts Options) (*http.ServeMux, []str
 		if hint == "" {
 			hint = "ua:" + r.UserAgent()
 		}
-		// An agent from outside keeps the tag of its key or login.
+		// An agent from outside keeps the tag of its key or login; a tool
+		// here, with its own key or not, is told by its transport.
 		if who.Kind == caller.Local {
 			who.Client = hint
 		}
@@ -116,7 +150,8 @@ func RoutesWithPatterns(server *mcp.Server, opts Options) (*http.ServeMux, []str
 	// one-time address a send handed it, whose secret is the credential.
 	mux.HandleFunc("POST "+mcp.UploadPath, func(w http.ResponseWriter, r *http.Request) {
 		// Errors here are JSON, like every other answer of the upload.
-		if opts.Token != "" && caller.From(r.Context()).Kind == caller.Local && !validToken(r, opts.Token) {
+		r, ok := opts.localCaller(r)
+		if !ok {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="whatsapp-mcp-local"`)
 			uploadError(w, http.StatusUnauthorized, "missing or wrong bearer token")
 			return
@@ -138,7 +173,8 @@ func RoutesWithPatterns(server *mcp.Server, opts Options) (*http.ServeMux, []str
 			http.Error(w, "this connection does not reach the health report", http.StatusForbidden)
 			return
 		}
-		if opts.Token != "" && caller.From(r.Context()).Kind == caller.Local && !validToken(r, opts.Token) {
+		r, ok := opts.localCaller(r)
+		if !ok {
 			http.Error(w, "missing or wrong bearer token", http.StatusUnauthorized)
 			return
 		}

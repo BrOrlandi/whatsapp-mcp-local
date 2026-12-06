@@ -1,9 +1,11 @@
 // Package caller says who makes each request and what it may do.
 //
-// Every request carries a Caller in its context. Today the only one that
-// exists at runtime is Local: a program on this computer, past the loopback
-// guard and the optional token, or the app's own window. It may do
-// everything, so the checks below always answer yes for it. The other kinds
+// Every request carries a Caller in its context. On this computer it is
+// Local: a program past the loopback guard and the optional token, or the
+// app's own window. A Local caller reaches every route; an AI tool that
+// sends a local key of its own carries that key's ConnectionID and, when it
+// may only read, its Categories, which the tool checks honour as for any
+// other caller (docs/plano-permissoes-local.md). The other kinds
 // are the server mode's (docs/plano-servidor.md, section 2a): the panel's
 // session, an OAuth login and an API key, each reaching only its part.
 //
@@ -68,7 +70,8 @@ type Rules interface {
 type Caller struct {
 	Kind Kind
 	// ConnectionID and ConnectionName identify the login or key behind an
-	// OAuth or API key caller, for the connections list and the support log.
+	// OAuth or API key caller, or the local key of a Local one, for the
+	// connections list and the support log.
 	ConnectionID   string
 	ConnectionName string
 	// Client is the transport's hint for the MCP client: the bridge's
@@ -140,6 +143,25 @@ func (c Caller) MayUseTool(name, category string) bool {
 // ReadOnly reports whether the caller may only read.
 func (c Caller) ReadOnly() bool {
 	return c.Categories != nil && !slices.ContainsFunc(c.Categories, func(cat string) bool { return cat != ReadCategory })
+}
+
+// Access names the credential behind the caller, as the connections list
+// counts uses: "key:<id>" for an API key, "login:<id>" for an OAuth login,
+// "local:<id>" for a tool on this computer with a key of its own, and ""
+// for one without (or for anyone else).
+func (c Caller) Access() string {
+	if c.ConnectionID == "" {
+		return ""
+	}
+	switch c.Kind {
+	case APIKey:
+		return "key:" + c.ConnectionID
+	case OAuth:
+		return "login:" + c.ConnectionID
+	case Local:
+		return "local:" + c.ConnectionID
+	}
+	return ""
 }
 
 // ReadCategory is the tool category that only reads; it matches

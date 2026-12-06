@@ -25,6 +25,7 @@ import (
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/httpserver"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/i18n"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localasr"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/localkey"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/mcp"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/panel"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/public"
@@ -178,7 +179,13 @@ func Start(cfg Config) (*Daemon, error) {
 		d.panel.Register(mux)
 		d.panel.RegisterWebhooks(mux, primary.hooks, primary.webhooksOn)
 	}
-	d.routes, d.patterns = httpserver.RoutesWithPatterns(primary.server, httpserver.Options{Token: cfg.Token, Logger: logger, Register: register})
+	// The tools 1.9 saw, by name, become uses of the connections list, once.
+	if err := primary.st.MigrateClientUses(context.Background(), cfg.Public != nil); err != nil {
+		logger.Warn("could not copy the tools seen before into the connections list", "error", err)
+	}
+	keys := localkey.NewChecker(primary.st)
+	d.routes, d.patterns = httpserver.RoutesWithPatterns(primary.server, httpserver.Options{Token: cfg.Token, Logger: logger, Register: register,
+		LocalKey: keys.Check})
 
 	if cfg.Public != nil {
 		d.public = public.New(cfg.Public, d.routes, logger)
