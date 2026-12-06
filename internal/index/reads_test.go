@@ -291,3 +291,51 @@ func TestPlaceholdersInTheChatWithOneself(t *testing.T) {
 		t.Errorf("Placeholders over the last hour = %d, %v; want 1", n, err)
 	}
 }
+
+// TestActivityCountsTheMonthAndReceipts: the month's incoming messages say
+// how much the account normally receives, and the newest delivery or read
+// receipt proves the device receives on an account nobody writes to; a store
+// without the receipts table still answers.
+func TestActivityCountsTheMonthAndReceipts(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	x, path := storeAt(t, now)
+	a, err := x.Activity(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.NewestReceipt != nil {
+		t.Errorf("receipt %v from a store without receipts", a.NewestReceipt)
+	}
+	before := a.IncomingMonth
+	if before == 0 {
+		t.Fatal("no incoming message counted in the month")
+	}
+
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	at := now.Add(-5 * time.Minute).Unix()
+	for _, q := range []string{
+		`CREATE TABLE message_receipts (chat_jid TEXT NOT NULL, msg_id TEXT NOT NULL, recipient_jid TEXT NOT NULL, status TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (chat_jid, msg_id, recipient_jid))`,
+		fmt.Sprintf(`INSERT INTO message_receipts VALUES ('%s', 'M2', '%s', 'read', %d), ('%s', 'L1', '%s', 'delivered', %d)`, mae, mae, at, lucas, lucas, at-600),
+		// Older than 30 days: not this month's.
+		fmt.Sprintf(`INSERT INTO messages (chat_jid, msg_id, sender_jid, ts, from_me, text) VALUES ('%s', 'OLD', '%s', %d, 0, 'antiga')`, mae, mae, now.Add(-40*24*time.Hour).Unix()),
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	a, err = x.Activity(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.NewestReceipt == nil || a.NewestReceipt.Unix() != at {
+		t.Errorf("newest receipt = %v, want 5 minutes ago", a.NewestReceipt)
+	}
+	if a.IncomingMonth != before {
+		t.Errorf("incoming in 30 days = %d, want %d (a 40-day-old message is not this month's)", a.IncomingMonth, before)
+	}
+}

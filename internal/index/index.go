@@ -411,6 +411,14 @@ type Activity struct {
 	Oldest         *time.Time `json:"history_since,omitempty"`
 	LastHour       int64      `json:"messages_last_hour"`
 	LastDay        int64      `json:"messages_last_24h"`
+	// IncomingMonth is how many messages from someone else arrived in the
+	// last 30 days: how much this account normally receives, so a silence
+	// is judged against it.
+	IncomingMonth int64 `json:"incoming_last_30d"`
+	// NewestReceipt is when WhatsApp last told this device that one of the
+	// account's messages was delivered or read: it also proves the device
+	// is receiving, on an account nobody writes to.
+	NewestReceipt *time.Time `json:"newest_receipt,omitempty"`
 }
 
 // Activity measures recent traffic. Incoming messages are what prove the
@@ -426,8 +434,9 @@ func (x *Index) Activity(ctx context.Context, now time.Time) (Activity, error) {
 		(SELECT MAX(m.ts) FROM messages m WHERE `+visible+`),
 		(SELECT MIN(m.ts) FROM messages m WHERE `+visible+`),
 		(SELECT COUNT(*) FROM messages m WHERE m.ts >= ? AND `+visible+`),
-		(SELECT COUNT(*) FROM messages m WHERE m.ts >= ? AND `+visible+`)`,
-		now.Add(-time.Hour).Unix(), now.Add(-24*time.Hour).Unix()).Scan(&incoming, &any, &oldest, &a.LastHour, &a.LastDay)
+		(SELECT COUNT(*) FROM messages m WHERE m.ts >= ? AND `+visible+`),
+		(SELECT COUNT(*) FROM messages m WHERE m.ts >= ? AND m.from_me = 0 AND `+visible+`)`,
+		now.Add(-time.Hour).Unix(), now.Add(-24*time.Hour).Unix(), now.Add(-30*24*time.Hour).Unix()).Scan(&incoming, &any, &oldest, &a.LastHour, &a.LastDay, &a.IncomingMonth)
 	if err != nil {
 		return a, describe(err)
 	}
@@ -442,6 +451,13 @@ func (x *Index) Activity(ctx context.Context, now time.Time) (Activity, error) {
 	if oldest.Valid {
 		t := time.Unix(oldest.Int64, 0).UTC()
 		a.Oldest = &t
+	}
+	// Receipts are a table of their own, which a store from an older wacli
+	// may not have: without it, only messages count.
+	var receipt sql.NullInt64
+	if err := x.db.QueryRowContext(ctx, `SELECT MAX(ts) FROM message_receipts`).Scan(&receipt); err == nil && receipt.Valid {
+		t := time.Unix(receipt.Int64, 0).UTC()
+		a.NewestReceipt = &t
 	}
 	return a, nil
 }

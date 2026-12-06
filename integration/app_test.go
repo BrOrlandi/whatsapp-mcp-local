@@ -52,14 +52,15 @@ func testHTTP(t *testing.T, a *app) {
 	}
 
 	// /health answers 503 when a check fails. A test account gets few
-	// messages, so "receiving" may fail; every other check must pass.
+	// messages, which makes "receiving" a warning, never a failure: no
+	// check may fail.
 	code, body = a.do(http.MethodGet, "/health", nil)
 	var h any
 	if err := json.Unmarshal(body, &h); err != nil || (code != 200 && code != 503) {
 		t.Fatalf("/health = %d %s", code, clip(body))
 	}
 	for _, c := range list(h, "checks") {
-		if str(c, "status") == "fail" && str(c, "name") != "receiving" {
+		if str(c, "status") == "fail" {
 			t.Errorf("/health check %s fails: %s", str(c, "name"), clipAny(c))
 		}
 	}
