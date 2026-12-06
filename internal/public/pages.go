@@ -34,7 +34,9 @@ body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:ce
 .mast svg{width:34px;height:34px;color:var(--mint);flex:none}
 main{width:100%;max-width:460px;background:var(--surface);border:1px solid var(--card-border);border-radius:14px;padding:28px;box-shadow:var(--shadow)}
 main.narrow{max-width:380px}
-h1{font-size:1.35rem;line-height:1.25;margin:0 0 10px}
+h1{font-size:1.35rem;line-height:1.25;margin:0 0 10px;overflow-wrap:anywhere}
+.ask{font-weight:600;margin-bottom:14px}
+.ask__who{font-weight:800;color:var(--brand)}
 p{margin:0 0 14px}
 .lead{color:var(--text-soft)}
 .muted{color:var(--muted);font-size:.875rem}
@@ -44,7 +46,6 @@ p{margin:0 0 14px}
 .number__label{display:block;font-size:.8125rem;color:var(--muted)}
 .number__value{display:block;font-weight:700;font-size:1.0625rem;letter-spacing:.02em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .who{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:0 0 14px;font-size:.875rem;color:var(--text-soft);overflow-wrap:anywhere}
-.who .muted{display:block;margin-top:4px}
 .warn,.error{border-radius:10px;padding:10px 12px;margin:0 0 14px;font-size:.9375rem}
 .warn{background:var(--accent-soft);color:var(--accent)}
 .error{background:var(--danger-bg);color:var(--danger);border:1px solid var(--danger-border)}

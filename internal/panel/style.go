@@ -75,6 +75,8 @@ html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 h1,h2,h3{line-height:1.25;margin:0;color:var(--text)}
 h1{font-size:clamp(1.35rem,1.1rem + 1.2vw,1.7rem)}
+.ask{font-weight:600;margin-bottom:.6em;overflow-wrap:anywhere}
+.ask__who{font-weight:800;color:var(--brand)}
 h2{font-size:1.15rem}
 h3{font-size:.95rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 p{margin:.6em 0}

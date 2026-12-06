@@ -635,12 +635,12 @@ func (s *Server) tokens(w http.ResponseWriter, ctx context.Context, connection s
 
 var consentTemplate = page("consent", `<main>
 {{if .Step}}<p class="step">{{.Step}}</p>{{end}}
-<h1>{{.Title}}</h1>
-{{if .Problem}}<div class="error" role="alert">{{.Problem}}</div>{{else}}
-<p class="lead"><strong>{{.Lead}}</strong></p>
+{{if .Problem}}<h1>{{.Title}}</h1>
+<div class="error" role="alert">{{.Problem}}</div>{{else}}
+{{template "ask" .}}
 <div class="number"><span class="number__icon">{{phone}}</span><span><span class="number__label">{{.NumberLabel}}</span>
 <span class="number__value">{{if .Number}}{{.Number}}{{else}}{{.NoNumber}}{{end}}</span></span></div>
-<div class="who">{{.Back}}<span class="muted">{{.From}}</span></div>
+<div class="who">{{.Back}}</div>
 {{if .Loopback}}<div class="warn">{{.LoopbackWarning}}</div>{{end}}
 {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
 <form method="post" action="`+AuthorizePath+`">
@@ -655,16 +655,14 @@ var consentTemplate = page("consent", `<main>
 <button class="deny" type="submit" name="decision" value="deny" formnovalidate>{{.Deny}}</button></div>
 </form>
 <p class="muted note">{{.Note}}</p>{{end}}
-</main>`)
+</main>`+askTemplate)
 
 // passwordStepTemplate is the first step, for a browser not signed in to
 // the panel: who is asking, and the password. Nothing about the account
 // (not even whether a number is connected) is on it.
 var passwordStepTemplate = page("consent-password", `<main>
 <p class="step">{{.Step}}</p>
-<h1>{{.Title}}</h1>
-<p class="lead"><strong>{{.Lead}}</strong></p>
-<div class="who">{{.From}}</div>
+{{template "ask" .}}
 <p>{{.Ask}}</p>
 {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
 <form method="post" action="`+AuthorizePath+`">
@@ -675,7 +673,11 @@ var passwordStepTemplate = page("consent-password", `<main>
 <div class="actions"><button class="allow" type="submit">{{.Continue}}</button>
 <button class="deny" type="submit" name="decision" value="deny" formnovalidate>{{.Deny}}</button></div>
 </form>
-</main>`)
+</main>`+askTemplate)
+
+// askTemplate is the heading both steps open with: who wants in, and
+// beside the name where it is. The name is the app's own, escaped here.
+const askTemplate = `{{define "ask"}}<h1 class="ask">{{with .Asker}}{{if .Name}}<span class="ask__who">{{.Name}}</span> <span class="ask__who">({{.Place}})</span>{{else}}<span class="ask__who">{{.Place}}</span>{{end}}{{end}} {{.Wants}}</h1>{{end}}`
 
 func pageHeaders(w http.ResponseWriter, status int) {
 	h := w.Header()
@@ -720,6 +722,29 @@ func clientHost(c client, redirect string) string {
 	return redirectHost(redirect)
 }
 
+// whoAsks is the heading's subject: the name the app gives itself and,
+// always beside it, where it is, which the person can check: the host it
+// goes back to (or its document's), or, for a program on the person's
+// computer, those words. With no name of its own, just the place.
+type whoAsks struct{ Name, Place string }
+
+func asker(c client, host string) whoAsks {
+	if loopbackHost(host) {
+		host = ""
+	}
+	name := cleanName(c.Name, "")
+	if name == nameFallback(host) || strings.EqualFold(name, host) {
+		name = ""
+	}
+	switch {
+	case host == "" && name == "":
+		return whoAsks{Place: i18n.T("Um programa neste computador")}
+	case host == "":
+		return whoAsks{Name: name, Place: i18n.T("neste computador")}
+	}
+	return whoAsks{Name: name, Place: host}
+}
+
 // needsPassword reports whether approving this client asks for the panel's
 // password: always without a session, and the first time this client is
 // approved to go back to this host.
@@ -742,8 +767,8 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request, ar authRequest,
 	host := clientHost(c, ar.RedirectURI)
 	data := map[string]any{
 		"Lang": i18n.Lang(), "Title": i18n.T("Permitir acesso ao seu WhatsApp"),
-		"Lead":   i18n.Tf("%s quer usar o seu WhatsApp por este servidor.", host),
-		"From":   i18n.Tf("O aplicativo se apresenta como “%s”: esse nome é dele e não é verificado.", cleanName(c.Name, host)),
+		"Asker":  asker(c, host),
+		"Wants":  i18n.T("quer se conectar ao seu WhatsApp"),
 		"Error":  problem,
 		"Deny":   i18n.T("Recusar"),
 		"Hidden": ar.fields(),
@@ -752,7 +777,7 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request, ar authRequest,
 	if !s.signedIn(r) {
 		tmpl = passwordStepTemplate
 		data["Step"] = i18n.Tf("Passo %d de %d", 1, 2)
-		data["Ask"] = i18n.T("Para continuar, digite a senha do painel. Depois você vê o número e escolhe o que este aplicativo pode fazer.")
+		data["Ask"] = i18n.T("Para continuar, digite a senha do painel. Depois você confirma o que este aplicativo pode fazer: tudo, ou só ler.")
 		data["PasswordLabel"] = i18n.T("Senha do painel")
 		data["Continue"] = i18n.T("Continuar")
 	} else {

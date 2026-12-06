@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -53,8 +54,8 @@ func TestTheConsentPageShowsWhatIsThere(t *testing.T) {
 	signedIn := map[string]string{"Cookie": CookieName + "=" + sessionCookie(t, signIn(s, "127.0.0.1:40000", testPassword, nil)).Value}
 	page := serve(s, fromTunnel("GET", "/oauth/authorize?"+c.authorizeQuery(challenge, c.redirect).Encode(), signedIn, "")).Body.String()
 	// The form keeps the redirect as sent; what the page shows is ASCII.
-	if !strings.Contains(page, "xn--80ak6aa92e.example quer usar") || !strings.Contains(page, "volta para: xn--80ak6aa92e.example") ||
-		strings.Contains(page, "аррӏе.example quer") || strings.ContainsAny(page, "\u200b\u202e") {
+	if h := heading(page); !strings.HasPrefix(h, "Claude elgoog") || !strings.HasSuffix(h, "(xn--80ak6aa92e.example) quer se conectar ao seu WhatsApp") ||
+		!strings.Contains(page, "volta para: xn--80ak6aa92e.example") || strings.Contains(heading(page), "аррӏе") || strings.ContainsAny(page, "\u200b\u202e") {
 		t.Fatalf("the consent page:\n%s", page)
 	}
 }
@@ -134,7 +135,7 @@ func TestTheConsentIsInTwoSteps(t *testing.T) {
 	// Step 1: who asks, and the password.
 	rec := get(nil)
 	page := rec.Body.String()
-	if rec.Code != 200 || !strings.Contains(page, "Passo 1 de 2") || !strings.Contains(page, "claude.ai quer usar") ||
+	if rec.Code != 200 || !strings.Contains(page, "Passo 1 de 2") || heading(page) != "Claude (claude.ai) quer se conectar ao seu WhatsApp" ||
 		!strings.Contains(page, `type="password"`) || !strings.Contains(page, `name="step" value="password"`) {
 		t.Fatalf("the first step: %d\n%s", rec.Code, page)
 	}
@@ -229,5 +230,46 @@ func TestSignedInGoesStraightToThePermission(t *testing.T) {
 	page := html.UnescapeString(serve(s, fromTunnel("GET", "/oauth/authorize?"+q.Encode(), session, "")).Body.String())
 	if strings.Contains(page, `name="step"`) || !strings.Contains(page, "+55 (16) 9••••-6892") || !strings.Contains(page, `name="access"`) {
 		t.Fatalf("a signed-in browser's page:\n%s", page)
+	}
+}
+
+// heading is the text of a page's h1, as the person reads it.
+func heading(page string) string {
+	m := regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`).FindStringSubmatch(page)
+	if m == nil {
+		return ""
+	}
+	return strings.Join(strings.Fields(html.UnescapeString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(m[1], ""))), " ")
+}
+
+// The consent page's heading is who asks: the name the app gives, always
+// with where it is beside it; a program on the person's computer is said in
+// words, and an app with no name of its own is just its place.
+func TestTheConsentHeadingSaysWhoAndWhere(t *testing.T) {
+	s, _, _ := agentServer(t)
+	for _, tc := range []struct{ name, redirect, want string }{
+		{"Codex", "http://127.0.0.1:1455/auth/callback", "Codex (neste computador) quer se conectar ao seu WhatsApp"},
+		{"Claude Code", "http://localhost:3118/callback", "Claude Code (neste computador) quer se conectar ao seu WhatsApp"},
+		{"", "http://127.0.0.1:1455/cb", "Um programa neste computador quer se conectar ao seu WhatsApp"},
+		{"", "https://chatgpt.com/cb", "chatgpt.com quer se conectar ao seu WhatsApp"},
+		{"MCP Client", "https://chatgpt.com/cb", "chatgpt.com quer se conectar ao seu WhatsApp"},
+		{"ChatGPT.com", "https://chatgpt.com/cb", "chatgpt.com quer se conectar ao seu WhatsApp"},
+		{"<script>x</script>", "https://evil.example/cb", "<script>x</script> (evil.example) quer se conectar ao seu WhatsApp"},
+	} {
+		rec := serve(s, fromTunnel("POST", "/oauth/register", map[string]string{"Content-Type": "application/json"},
+			`{"client_name":"`+tc.name+`","redirect_uris":["`+tc.redirect+`"],"token_endpoint_auth_method":"none"}`))
+		var reg struct {
+			ClientID string `json:"client_id"`
+		}
+		jsonBody(t, rec, &reg)
+		c := oauthClient{t: t, s: s, id: reg.ClientID, redirect: tc.redirect}
+		_, challenge := pkce("h")
+		page := serve(s, fromTunnel("GET", "/oauth/authorize?"+c.authorizeQuery(challenge, c.redirect).Encode(), nil, "")).Body.String()
+		if got := heading(page); got != tc.want {
+			t.Errorf("%q to %s: the heading is %q, want %q", tc.name, tc.redirect, got, tc.want)
+		}
+		if strings.Contains(page, "<script>") || strings.Contains(page, "127.0.0.1 quer") {
+			t.Errorf("%q: the page has the raw name or the loopback address:\n%s", tc.name, page)
+		}
 	}
 }

@@ -274,9 +274,8 @@ func TestACodeReplayedDuringItsExchange(t *testing.T) {
 	}
 }
 
-// A registered client chooses its own name: the consent page leads with the
-// host the person is sent back to, shows the name as the app's own claim,
-// asks for the password the first time that client and host are approved
+// A registered client chooses its own name: the consent page shows it
+// always beside the host the person is sent back to, asks for the password the first time that client and host are approved
 // (even when signed in), and preselects no access.
 func TestTheConsentPageCannotBeImpersonated(t *testing.T) {
 	s, _, _ := agentServer(t)
@@ -286,11 +285,8 @@ func TestTheConsentPageCannotBeImpersonated(t *testing.T) {
 	cookie := sessionCookie(t, signIn(s, "127.0.0.1:40000", testPassword, nil))
 	session := map[string]string{"Cookie": CookieName + "=" + cookie.Value}
 	page := serve(s, fromTunnel("GET", "/oauth/authorize?"+q.Encode(), session, "")).Body.String()
-	if strings.Contains(page, "Claude quer usar") || !strings.Contains(page, "claude-ai.attacker.example quer usar") {
-		t.Errorf("the headline is not the host the person goes back to:\n%s", page)
-	}
-	if !strings.Contains(page, "não é verificado") {
-		t.Error("the app's own name is not marked as unverified")
+	if h := heading(page); h != "Claude (claude-ai.attacker.example) quer se conectar ao seu WhatsApp" {
+		t.Errorf("the headline does not show the host the person goes back to: %q", h)
 	}
 	if regexp.MustCompile(`<input[^>]*\bchecked\b`).MatchString(page) {
 		t.Error("an access level is preselected")
@@ -339,7 +335,7 @@ func TestTheConsentPageNamesTheDocumentHost(t *testing.T) {
 	c := oauthClient{t: t, s: s, id: "https://doc.example/client.json", redirect: "https://doc.example/cb"}
 	_, challenge := pkce("j")
 	page := serve(s, fromTunnel("GET", "/oauth/authorize?"+c.authorizeQuery(challenge, c.redirect).Encode(), nil, "")).Body.String()
-	if !strings.Contains(page, "doc.example quer usar") || !strings.Contains(page, "Doc") {
+	if h := heading(page); h != "Doc (doc.example) quer se conectar ao seu WhatsApp" {
 		t.Errorf("the headline is not the document's host:\n%s", page)
 	}
 }

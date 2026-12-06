@@ -1280,13 +1280,13 @@ configure: shown this one time, with where it goes. */}}
 permissão para novas ferramentas" on: the person allows it and chooses what
 it may do, or refuses. */}}
 {{define "permitir"}}{{template "head" .}}{{template "flowhead" .}}
-<h1>{{t "Permitir acesso ao seu WhatsApp"}}</h1>
-{{if .Problem}}<p class="alert" role="alert">{{.Problem}}</p>{{else}}
-<p class="lead">{{tf "<strong>%s</strong> quer usar o seu WhatsApp neste computador." .Name}}</p>
+{{if .Problem}}<h1>{{t "Permitir acesso ao seu WhatsApp"}}</h1>
+<p class="alert" role="alert">{{.Problem}}</p>{{else}}
+<h1 class="ask"><span class="ask__who">{{.Name}}</span> <span class="ask__who">({{with .Back}}{{.}}{{else}}{{t "neste computador"}}{{end}})</span> {{t "quer se conectar ao seu WhatsApp"}}</h1>
 <section class="card"><div class="card__body">
 <form class="stack" method="post" action="/oauth/authorize">
 {{range $k, $v := .Hidden}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
-<p class="muted" style="margin:0">{{tf "O nome “%s” é o que a ferramenta diz de si mesma. Só permita se foi você que acabou de conectar uma ferramenta." .Name}}{{with .Back}} {{tf "Depois de permitir, você volta para %s." .}}{{end}}</p>
+<p class="muted" style="margin:0">{{t "Só permita se foi você que acabou de conectar uma ferramenta."}}</p>
 <div class="stack choices" role="group" aria-labelledby="permitir-acesso" aria-describedby="permitir-acesso-dica">
 <p class="field"><span class="field__label" id="permitir-acesso">{{t "O que esta ferramenta pode fazer"}}</span><span class="field__hint" id="permitir-acesso-dica">{{t "Dá para mudar depois, em Suas conexões."}}</span></p>
 <label class="check"><input type="radio" name="access" value="full" required><span><strong>{{t "Completo"}}</strong><span class="check__hint">{{t "Ler, buscar, enviar e organizar."}}</span></span></label>
