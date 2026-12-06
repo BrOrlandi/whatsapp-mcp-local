@@ -81,9 +81,10 @@ prepare() {
   WACLI_STORE_DIR="$1/store" HOME="$1/home" "$REAL_WACLI" --json doctor >/dev/null
   sqlite3 "$1/store/wacli.db" < scripts/preview/seed.sql
   [ "$3" = 1 ] && touch "$1/store/PAIRED"
-  # Claude Desktop and Cursor "installed" in the instance's HOME, so the connect
-  # screens show their normal state rather than a download link.
-  mkdir -p "$1/home/Library/Application Support/Claude" "$1/home/.cursor"
+  # Claude Desktop, Grok Build (it reads the Cursor's folder) and Antigravity
+  # "installed" in the instance's HOME, so the connect screens show their
+  # normal state rather than a download link.
+  mkdir -p "$1/home/Library/Application Support/Claude" "$1/home/.cursor" "$1/home/.gemini/antigravity"
   echo '{"mcpServers":{}}' > "$1/home/Library/Application Support/Claude/claude_desktop_config.json"
   # Stand-ins for the claude and codex commands, found where the panel looks:
   # they only answer --version, so the screens show the normal "add" button and
