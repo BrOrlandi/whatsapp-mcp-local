@@ -356,12 +356,12 @@ seen, changed and cut. */}}
 {{if .Connections}}
 <ul class="rows">
 {{range $i, $c := .Connections}}{{if .FirstBare}}</ul>
-<p class="rows__subtitle">{{if $.ServerMode}}{{t "Neste servidor"}}{{else}}{{t "Neste computador"}}{{end}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-sem-chave"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-sem-chave">{{t "Ferramentas que usam o WhatsApp sem uma chave própria, como todas as conectadas antes desta versão. Elas têm acesso completo. Em Gerenciar, você pode dar a uma delas uma chave própria e escolher o que ela pode fazer."}}</span></span></p>
+<p class="rows__subtitle">{{if $.ServerMode}}{{t "Neste servidor"}}{{else}}{{t "Neste computador"}}{{end}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-sem-chave"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-sem-chave">{{if .Asking}}{{t "Ferramentas sem uma chave própria. Com Pedir permissão ligado, elas só usam o WhatsApp depois que você permitir, ou com uma chave, que você dá em Gerenciar."}}{{else}}{{t "Ferramentas que usam o WhatsApp sem uma chave própria, como todas as conectadas antes desta versão. Elas têm acesso completo. Em Gerenciar, você pode dar a uma delas uma chave própria e escolher o que ela pode fazer."}}{{end}}</span></span></p>
 <ul class="rows">{{end}}<li class="row{{if not .Live}} row--waiting{{end}}">
 {{if .Mark}}<span class="tool-mark tool-mark--logo tool-mark--{{.Mark}}" aria-hidden="true">{{toolmark .Mark}}</span>{{else}}<span class="tool-mark" aria-hidden="true">{{initial .Tool}}</span>{{end}}
 <span class="row__main"><span class="row__title">{{.Tool}}</span>
 <span class="row__meta">{{.Summary}}{{with .Version}} <span class="tip tip--quiet" tabindex="0" aria-describedby="tip-versao-{{$i}}"><span aria-hidden="true">?</span><span class="tip__body" role="tooltip" id="tip-versao-{{$i}}">{{$c.Tool}} {{.}}</span></span>{{end}}</span></span>
-{{if .Expired}}<span class="pill pill--warn">{{t "Expirada"}}</span>{{else if .Live}}<span class="pill pill--ok">{{t "Conectada"}}</span>{{else if .Configured}}<span class="pill pill--warn">{{t "Aguardando"}}</span>{{end}}
+{{if .Expired}}<span class="pill pill--warn">{{t "Expirada"}}</span>{{else if .Asking}}{{else if .Live}}<span class="pill pill--ok">{{t "Conectada"}}</span>{{else if .Configured}}<span class="pill pill--warn">{{t "Aguardando"}}</span>{{end}}
 <a class="btn btn--ghost btn--small" href="#{{.DialogID}}" aria-label="{{tf "Gerenciar %s" .Tool}}">{{t "Gerenciar"}}</a>
 </li>{{end}}
 </ul>
@@ -392,7 +392,7 @@ without one are that one button, whose question says what happens. */}}
 <label class="check"><input type="radio" name="access" value="read"{{if .ReadOnly}} checked{{end}}><span><strong>{{t "Só leitura"}}</strong><span class="check__hint">{{t "Vê e busca, mas não envia, não apaga e não mexe em grupos."}}</span></span></label>
 </div>{{end}}
 </form>{{end}}
-{{if not .Credential}}<p class="muted">{{t "Esta ferramenta usa o WhatsApp sem uma chave própria, com acesso completo."}}</p>
+{{if not .Credential}}<p class="muted">{{if .Asking}}{{t "Esta ferramenta não tem chave própria. Com Pedir permissão ligado, ela só volta a usar o WhatsApp depois que você permitir, ou com uma chave."}}{{else}}{{t "Esta ferramenta usa o WhatsApp sem uma chave própria, com acesso completo."}}{{end}}</p>
 {{if not $.Remote}}<details class="resend"><summary>{{t "Dar uma chave própria"}}</summary>
 <form class="stack" method="post" action="/conexoes/chave-propria"{{if .Key}} data-busy="{{t "Configurando…"}}"{{end}}><input type="hidden" name="client" value="{{.ID}}">{{with $.ListBack}}<input type="hidden" name="back" value="{{.}}">{{end}}
 <p class="muted" style="margin:0">{{if eq .ID "claude-desktop"}}{{t "Feche o Claude Desktop por completo antes. O painel escreve uma chave só dele na configuração, e ele a usa quando abrir de novo."}}{{else if toolKnown .ID}}{{tf "O painel escreve uma chave só do %s na configuração dele. Depois, reinicie a ferramenta." .Tool}}{{else}}{{t "A chave aparece uma vez, para você colar na configuração da ferramenta."}}{{end}}</p>
@@ -840,7 +840,7 @@ without one are that one button, whose question says what happens. */}}
 ferramentas", off by default. Turning it on with tools still without a key
 of their own goes through a dialog that lists them first. Not on a server,
 whose agents always sign in. */}}
-{{if not .ServerMode}}{{if not .Remote}}
+{{if .Access.Available}}
 <section class="card" id="acesso">
 <div class="card__head"><h2 class="card__title">{{icon "shield"}}{{t "Acesso das ferramentas"}}</h2></div>
 <div class="card__body stack">
@@ -865,7 +865,7 @@ whose agents always sign in. */}}
 <form method="post" action="/configuracoes/acesso"><input type="hidden" name="on" value="1">
 <div class="dialog__actions"><span class="actions actions--end"><a class="btn btn--quiet" href="#acesso">{{t "Cancelar"}}</a><button class="btn" type="submit">{{t "Ligar"}}</button></span></div></form>
 </div></div></div>{{end}}
-{{end}}{{end}}
+{{end}}
 
 <section class="card" id="webhooks" data-webhooks>
 <div class="card__head"><h2 class="card__title">{{icon "code"}}Webhooks</h2><a class="btn btn--ghost btn--small" href="/webhooks/documentacao">{{icon "book"}}{{t "Documentação"}}</a></div>

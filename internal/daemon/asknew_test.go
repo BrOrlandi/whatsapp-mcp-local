@@ -24,6 +24,12 @@ func TestAskingNewToolsSignsThemIn(t *testing.T) {
 	if code, _ := localTools(t, d, ""); code != 200 {
 		t.Fatalf("off: %d", code)
 	}
+	// Off, there is no sign-in to find: a tool connects as before.
+	for _, path := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"} {
+		if rec := local(d, "GET", path, "", nil); rec.Code != http.StatusNotFound {
+			t.Fatalf("off, %s: %d", path, rec.Code)
+		}
+	}
 	_ = d.Primary().st.SetSetting(ctx, panel.AskNewToolsSetting, "1")
 	rec := local(d, "POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{"Content-Type": "application/json"})
 	host := "127.0.0.1:" + strconv.Itoa(d.Port())
@@ -63,6 +69,10 @@ func TestAskingNewToolsSignsThemIn(t *testing.T) {
 	// Without the panel's own page, no code.
 	if rec := local(d, "POST", "/oauth/authorize", q.Encode()+"&access=read&decision=allow", map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": "http://evil.example"}); rec.Code == http.StatusSeeOther {
 		t.Fatal("a code from another page")
+	}
+	// Nor from a program that names no page at all.
+	if rec := local(d, "POST", "/oauth/authorize", q.Encode()+"&access=read&decision=allow", map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin"}); rec.Code == http.StatusSeeOther {
+		t.Fatal("a code without an Origin")
 	}
 	rec = local(d, "POST", "/oauth/authorize", q.Encode()+"&access=read&decision=allow", form)
 	loc, _ := url.Parse(rec.Header().Get("Location"))
@@ -104,4 +114,23 @@ func localToolsKeyOfFullAccess(t *testing.T, d *Daemon) string {
 		t.Fatal(err)
 	}
 	return key
+}
+
+// A server has no such option: the card is not on its Configurações, seen
+// from outside or on the server's own listener, and its own listener has no
+// sign-in.
+func TestNoAskingOnAServer(t *testing.T) {
+	d := startServerMode(t, true)
+	_ = d.Primary().st.SetSetting(context.Background(), panel.AskNewToolsSetting, "1")
+	if body := local(d, "GET", "/configuracoes", "", nil).Body.String(); strings.Contains(body, `id="acesso"`) {
+		t.Fatal("the access card on a server's own listener")
+	}
+	h := d.PublicHandler()
+	cookie := signedIn(t, h)
+	if body := serveAgent(h, outsideRequest("GET", "/configuracoes", "", map[string]string{"Cookie": cookie})).Body.String(); strings.Contains(body, `id="acesso"`) {
+		t.Fatal("the access card on a server, from outside")
+	}
+	if code, _ := localTools(t, d, ""); code != 200 {
+		t.Fatalf("a server's own listener asks: %d", code)
+	}
 }

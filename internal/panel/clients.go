@@ -157,6 +157,9 @@ type Connection struct {
 	// FirstBare is the first row without a credential after rows with one:
 	// the list puts a subtitle above it.
 	FirstBare bool
+	// Asking is a row without a credential while "Pedir permissão para
+	// novas ferramentas" is on: the tool is refused until it has a key.
+	Asking bool
 }
 
 // Level is what the access may do, in words.
@@ -171,6 +174,9 @@ func (c Connection) Level() string {
 // last used and by which tools.
 func (c Connection) Summary() string {
 	parts := []string{c.Level()}
+	if c.Asking {
+		parts = []string{i18n.T("Sem acesso até você permitir")}
+	}
 	if c.Credential == "" {
 		parts = append(parts, i18n.T("sem chave própria"))
 	}
@@ -670,6 +676,11 @@ func (p *Panel) connections(ctx context.Context, s setup) []Connection {
 			Version: c.Version, Live: true, LastUsed: c.LastSeen, Renamable: true})
 	}
 	sort.SliceStable(bare, func(i, j int) bool { return bare[i].LastUsed.After(bare[j].LastUsed) })
+	if p.AskNewTools(ctx) {
+		for i := range bare {
+			bare[i].Asking = true
+		}
+	}
 	if len(own) > 0 && len(bare) > 0 {
 		bare[0].FirstBare = true
 	}

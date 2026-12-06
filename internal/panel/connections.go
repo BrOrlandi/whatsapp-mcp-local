@@ -291,7 +291,7 @@ func (p *Panel) ownKey(w http.ResponseWriter, r *http.Request) {
 		// An open Claude Desktop writes its configuration back as it was
 		// when it closes, and the key would be lost.
 		if id == "claude-desktop" && desktopRunning() {
-			http.Redirect(w, r, withError(back, i18n.T("Feche o Claude Desktop por completo e clique em Criar a chave de novo.")), http.StatusSeeOther)
+			http.Redirect(w, r, withError(back, i18n.T("Feche o Claude Desktop por completo e tente de novo.")), http.StatusSeeOther)
 			return
 		}
 		if _, err := p.configureTool(ctx, id, readOnly, false, false); err != nil {

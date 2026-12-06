@@ -83,8 +83,10 @@ func (p *Panel) registerLocalOAuth(mux httpserver.Mux) {
 				return
 			}
 			// On a server the public listener answers these itself; the
-			// server's own listener has no sign-in.
-			if p.PublicURL != "" {
+			// server's own listener has no sign-in. Off, they do not exist
+			// either, so a tool that looks for a sign-in finds none and
+			// connects as before.
+			if !p.AskNewTools(r.Context()) {
 				http.NotFound(w, r)
 				return
 			}
@@ -266,7 +268,9 @@ func redirectHostOf(raw string) string {
 }
 
 func (p *Panel) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
-	if !p.fromOwnPage(r) {
+	// A browser always names the page it posts from; a program that leaves
+	// it out does not approve itself.
+	if r.Header.Get("Origin") == "" && !isInternal(r) || !p.fromOwnPage(r) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -360,12 +364,14 @@ func (p *Panel) saveAskNewTools(r *http.Request) (string, error) {
 // tools without a key of their own, which would have to ask (or stop, the
 // ones that cannot sign in) once it is on.
 type accessCard struct {
-	On   bool
-	Bare []Connection
+	// Available is the app on a computer: a server has no such option.
+	Available bool
+	On        bool
+	Bare      []Connection
 }
 
 func (p *Panel) accessCard(ctx context.Context, set setup) accessCard {
-	c := accessCard{On: p.AskNewTools(ctx)}
+	c := accessCard{Available: p.PublicURL == "", On: p.AskNewTools(ctx)}
 	for _, conn := range p.connections(ctx, set) {
 		if conn.Credential == "" {
 			c.Bare = append(c.Bare, conn)
