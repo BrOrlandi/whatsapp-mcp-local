@@ -4,6 +4,32 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), com versões em
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.10.1-beta.1] - 2026-12-07
+
+Versão de teste, só para macOS e Linux, para encontrar a causa das
+notificações repetidas de "sincronização concluída" no iPhone. Quem não foi
+convidado não precisa dela: o app só atualiza sozinho para versões finais.
+
+### Mudou
+
+- O app não pede mais ao celular uma cópia das mensagens que o computador não
+  conseguiu decifrar. Essas mensagens ficam faltando no computador.
+- O app não pede mais ao celular uma cópia completa do estado das conversas
+  (arquivadas, fixadas, silenciadas) quando o WhatsApp não consegue entregá-la
+  ao computador. Ele continua tentando buscá-la nos servidores do WhatsApp; se
+  não conseguir, esse estado pode ficar desatualizado no computador.
+
+### Adicionado
+
+- **Logs para suporte** registram, com horário exato, cada pedido que o
+  computador faz ao celular, cada confirmação que manda a ele, e cada
+  histórico, chave ou resposta que o celular manda ao computador, para
+  comparar com o horário de cada notificação. Cada lote de histórico agora é
+  uma linha própria, com o tipo, em vez de só entrar numa contagem.
+
+Inclui um wacli 0.27.0 modificado (0.27.0-orlandi.1), com as opções de não
+fazer esses pedidos ao celular e o registro do que o computador troca com ele.
+
 ## [1.10.0] - 2026-12-06
 
 ### Adicionado
@@ -958,6 +984,7 @@ A primeira versão do WhatsApp MCP como app.
 
 Inclui o wacli 0.20.0.
 
+[1.10.1-beta.1]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.10.1-beta.1
 [1.10.0]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.10.0
 [1.9.7]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.9.7
 [1.9.6]: https://github.com/BrOrlandi/whatsapp-mcp-local/releases/tag/v1.9.6

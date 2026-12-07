@@ -338,7 +338,7 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 	args = append(args, s.webhook...)
 	s.mu.Unlock()
 	cmd := exec.Command(s.cli.Bin, args...)
-	cmd.Env = s.cli.env()
+	cmd.Env = s.cli.syncEnv()
 	// Its own process group, so a stop reaches every process it started, and a
 	// bounded wait for its pipes, so a stray child cannot hang the supervisor.
 	platform.Prepare(cmd)
@@ -457,10 +457,12 @@ func (s *Supervisor) readEvents(r io.Reader) {
 }
 
 // noteEvent writes a sync event to the diagnostic log. Presence and typing
-// of contacts, and history progress, come too often: they are counted.
+// of contacts, and history progress, come too often: they are counted. Each
+// history sync batch is written, with its time and sync type, since one can
+// come with a "sync completed" notification on the phone.
 func (s *Supervisor) noteEvent(event string, data map[string]any) {
 	switch event {
-	case "presence", "chat_presence", "progress", "history_sync", "media_retry_progress":
+	case "presence", "chat_presence", "progress", "media_retry_progress":
 		s.count("wacli_" + event)
 		return
 	}

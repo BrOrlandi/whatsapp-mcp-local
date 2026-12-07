@@ -6,10 +6,22 @@ import (
 	"strings"
 )
 
-// env is the environment every wacli run gets: its store, no colours, and
-// the name this computer shows in the phone's list of linked devices.
+// env is the environment every wacli run gets: its store, no colours, the
+// name this computer shows in the phone's list of linked devices, and, in
+// this test build, no requests to the phone that can show an iPhone a "sync
+// completed" notification: neither a copy of a message this computer could
+// not decrypt nor an app state recovery snapshot. A wacli without those
+// switches ignores them.
 func (c *CLI) env() []string {
-	return append(os.Environ(), "WACLI_STORE_DIR="+c.StoreDir, "NO_COLOR=1", "WACLI_DEVICE_LABEL="+DeviceLabel())
+	return append(os.Environ(), "WACLI_STORE_DIR="+c.StoreDir, "NO_COLOR=1", "WACLI_DEVICE_LABEL="+DeviceLabel(),
+		"WACLI_REREQUEST_FROM_PHONE=0", "WACLI_APPSTATE_RECOVERY_FROM_PHONE=0")
+}
+
+// syncEnv is env plus whatsmeow's own lines at INFO, for the sync process
+// only: its stderr goes to the diagnostic log, while the other commands'
+// stderr becomes the text of their errors.
+func (c *CLI) syncEnv() []string {
+	return append(c.env(), "WACLI_WHATSMEOW_LOG_LEVEL=INFO")
 }
 
 // DeviceLabel is the linked device's name, as wacli would build it but

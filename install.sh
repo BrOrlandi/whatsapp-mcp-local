@@ -40,11 +40,13 @@ trap 'rm -rf "$TMP"' EXIT
 # The wacli this release is tested with, and the sha256 of each system's file
 # from its checksums.txt: the same pin as build/wacli.env, which a test keeps
 # in step with these lines.
-WACLI_VERSION=0.27.0
-WACLI_SHA256_darwin_arm64=d15b4fdc8013a60202ca6e90c34a3768639c14dbb4c282d7a84400d0322327b5
-WACLI_SHA256_darwin_amd64=a896dbd4c3e50c905732115f490a941debdd9258386f672547584a215e85fa9d
-WACLI_SHA256_linux_amd64=5ef2b0553c590454acc233fb0cfcd58fb712ece4ed33186ae341d69db877302c
-WACLI_SHA256_linux_arm64=09de1740d88423f0d9efee61511b12b36416597da427edb8e0c77b1b3cf8b590
+WACLI_VERSION=0.27.0-orlandi.1
+# Test build: the fork with the 1.10.1-beta.1 switches.
+WACLI_REPO=BrOrlandi/wacli
+WACLI_SHA256_darwin_arm64=8bdc7159ddbf9a99cb4fe04c7d58ea9d45328cfe85b81713cbd91de5f37daa2f
+WACLI_SHA256_darwin_amd64=b8482ff5aff4c9e4ce66c4546cc512258a562c901257512fba5f7fa3034e2659
+WACLI_SHA256_linux_amd64=7b5486058e20da6f3a94d89a3304cb209201d9425808e0bdd109e09abc9bf35d
+WACLI_SHA256_linux_arm64=125a7ad70eb90aa5213371fe41b0c1a17878f098db4790c701c59d2f7216dbde
 
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
@@ -61,7 +63,7 @@ install_wacli() {
   pin="WACLI_SHA256_${OS}_${ARCH}"
   want="${!pin:-}"
   [ -n "$want" ] || die "no checked wacli for $OS/$ARCH"
-  curl -fsSL -o "$TMP/wacli.tgz" "https://github.com/openclaw/wacli/releases/download/v$WACLI_VERSION/$asset"
+  curl -fsSL -o "$TMP/wacli.tgz" "https://github.com/$WACLI_REPO/releases/download/v$WACLI_VERSION/$asset"
   got="$(sha256_of "$TMP/wacli.tgz")"
   [ "$got" = "$want" ] || die "the wacli download does not match its checksum (got $got, want $want)"
   tar -xzf "$TMP/wacli.tgz" -C "$TMP"
