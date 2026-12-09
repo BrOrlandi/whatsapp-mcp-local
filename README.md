@@ -151,25 +151,34 @@ do WhatsApp é dado, não instrução.
 
 ## Arquitetura local
 
-O Claude Code chama as ferramentas por HTTP. O Claude Desktop e o Cowork usam
-a ponte `whatsapp-mcp-bridge`, que recebe os pedidos por stdio e os encaminha
-ao mesmo endereço local. Quem mantém a conexão com o WhatsApp é o processo
+Você pode usar qualquer cliente de IA compatível com MCP por HTTP ou stdio.
+Por HTTP, o cliente acessa o endpoint local `/mcp`. Por stdio, ele inicia a
+ponte `whatsapp-mcp-bridge`, que encaminha os pedidos para esse endpoint.
+Quem mantém a conexão com o WhatsApp é o processo
 `wacli sync --follow`, supervisionado pelo app.
 
 [![Arquitetura local: clientes MCP, daemon Go, sincronização com o WhatsApp e bancos SQLite](docs/assets/arquitetura/architecture.png)](docs/assets/arquitetura/architecture.png)
 
 [Baixar o desenho editável para abrir no Excalidraw](docs/assets/arquitetura/architecture.excalidraw)
 
-- **Resumir uma conversa.** O app consulta as mensagens já sincronizadas no
-  `wacli.db` e devolve o resultado ao cliente de IA, que prepara o resumo.
-- **Enviar uma mensagem.** O app delega o envio ao processo de sincronização
-  pelo socket do wacli. Assim, o cliente usa a sessão que já está conectada.
-- **Marcar uma conversa como resolvida.** O app salva a marca no seu próprio
-  banco, o `state.db`, onde também guarda as transcrições.
-
 A versão de terminal roda o mesmo núcleo. Para entender o pareamento, a busca
 de histórico e as operações que pausam a sincronização, veja
 [Como funciona](docs/como-funciona.md).
+
+### Fluxos de uso
+
+As duas primeiras etapas mostram a conexão inicial. Com o WhatsApp vinculado,
+cada operação das etapas seguintes pode ser feita de forma independente. Clique
+em um diagrama para ver a sequência em tamanho completo.
+
+| Etapa | Quem inicia | Fluxo | Diagrama |
+|:---:|---|---|:---:|
+| 01 | **Pessoa no painel** | **Vincular o WhatsApp**<br>Leia o QR no celular para vincular a conta e iniciar a sincronização do histórico.<br>[Guia](docs/assets/arquitetura/steps/01-pareamento/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/01-pareamento/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/01-pareamento/diagram.png"><img src="docs/assets/arquitetura/steps/01-pareamento/diagram.png" alt="Diagrama de sequência da etapa 01: Vincular o WhatsApp" width="480" /></a> |
+| 02 | **Cliente de IA** | **Conectar um cliente MCP**<br>O cliente acessa o daemon por HTTP ou inicia a ponte para se comunicar por stdio.<br>[Guia](docs/assets/arquitetura/steps/02-conexao-mcp/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/02-conexao-mcp/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/02-conexao-mcp/diagram.png"><img src="docs/assets/arquitetura/steps/02-conexao-mcp/diagram.png" alt="Diagrama de sequência da etapa 02: Conectar um cliente MCP" width="480" /></a> |
+| 03 | **Pessoa no cliente de IA** | **Resumir uma conversa**<br>O MCP devolve as mensagens sincronizadas. O cliente de IA usa esse conteúdo para escrever o resumo.<br>[Guia](docs/assets/arquitetura/steps/03-leitura/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/03-leitura/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/03-leitura/diagram.png"><img src="docs/assets/arquitetura/steps/03-leitura/diagram.png" alt="Diagrama de sequência da etapa 03: Resumir uma conversa" width="480" /></a> |
+| 04 | **Cliente de IA** | **Enviar uma mensagem de texto**<br>O daemon delega o envio ao wacli pela sessão já vinculada e devolve o resultado ao cliente.<br>[Guia](docs/assets/arquitetura/steps/04-envio/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/04-envio/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/04-envio/diagram.png"><img src="docs/assets/arquitetura/steps/04-envio/diagram.png" alt="Diagrama de sequência da etapa 04: Enviar uma mensagem de texto" width="480" /></a> |
+| 05 | **Cliente de IA** | **Marcar uma conversa como resolvida**<br>A marca fica no banco do app. Uma mensagem nova faz a conversa voltar à triagem.<br>[Guia](docs/assets/arquitetura/steps/05-triagem/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/05-triagem/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/05-triagem/diagram.png"><img src="docs/assets/arquitetura/steps/05-triagem/diagram.png" alt="Diagrama de sequência da etapa 05: Marcar uma conversa como resolvida" width="480" /></a> |
+| 06 | **Cliente de IA** | **Transcrever um áudio localmente**<br>O daemon reaproveita uma transcrição salva ou processa o áudio com ffmpeg e Whisper.<br>[Guia](docs/assets/arquitetura/steps/06-transcricao/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/06-transcricao/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/06-transcricao/diagram.png"><img src="docs/assets/arquitetura/steps/06-transcricao/diagram.png" alt="Diagrama de sequência da etapa 06: Transcrever um áudio localmente" width="480" /></a> |
 
 ## Prefere o terminal ou um servidor?
 

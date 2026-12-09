@@ -1,0 +1,41 @@
+---
+config:
+  theme: base
+  fontFamily: Arial, sans-serif
+  themeCSS: |
+    rect.actor[name="I"] { fill: #12755f !important; stroke: #12755f !important; }
+    rect.actor[name="A"] { fill: #34548e !important; stroke: #34548e !important; }
+    rect.actor[name="S"] { fill: #35687b !important; stroke: #35687b !important; }
+    rect.actor[name="M"] { fill: #236674 !important; stroke: #236674 !important; }
+    text.actor, text.actor tspan { fill: white !important; font-weight: bold; }
+  themeVariables:
+    signalColor: "#32384b"
+    signalTextColor: "#242c40"
+    actorLineColor: "#a2aec1"
+    actorBkg: "#34548e"
+    actorTextColor: "#ffffff"
+    loopTextColor: "#242c40"
+    labelTextColor: "#242c40"
+    labelBoxBkgColor: "#f4f7fa"
+    labelBoxBorderColor: "#9da9ba"
+  sequence:
+    mirrorActors: false
+    actorMargin: 35
+    messageMargin: 22
+---
+sequenceDiagram
+    participant I as Cliente de IA
+    participant A as Daemon local
+    participant S as state.db
+    participant M as ffmpeg e Whisper
+    I->>A: transcribe_audio
+    A->>S: Procura a transcrição
+    alt Texto já salvo
+    S-->>A: Transcrição existente
+    else Primeiro pedido
+    A->>A: Reúne o contexto e baixa o áudio
+    A->>M: Converte para WAV e transcreve
+    M-->>A: Texto reconhecido
+    A->>S: Salva a transcrição
+    end
+    A-->>I: Texto e contexto para revisão

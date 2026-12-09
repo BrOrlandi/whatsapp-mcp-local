@@ -1,0 +1,32 @@
+---
+config:
+  theme: base
+  fontFamily: Arial, sans-serif
+  themeCSS: |
+    rect.actor[name="I"] { fill: #12755f !important; stroke: #12755f !important; }
+    rect.actor[name="A"] { fill: #34548e !important; stroke: #34548e !important; }
+    rect.actor[name="S"] { fill: #35687b !important; stroke: #35687b !important; }
+    text.actor, text.actor tspan { fill: white !important; font-weight: bold; }
+  themeVariables:
+    signalColor: "#32384b"
+    signalTextColor: "#242c40"
+    actorLineColor: "#a2aec1"
+    actorBkg: "#34548e"
+    actorTextColor: "#ffffff"
+    loopTextColor: "#242c40"
+    labelTextColor: "#242c40"
+    labelBoxBkgColor: "#f4f7fa"
+    labelBoxBorderColor: "#9da9ba"
+  sequence:
+    mirrorActors: false
+    actorMargin: 35
+    messageMargin: 22
+---
+sequenceDiagram
+    participant I as Cliente de IA
+    participant A as Daemon local
+    participant S as state.db
+    I->>A: mark_handled com a conversa
+    A->>S: Grava a marca e a data
+    S-->>A: Gravação concluída
+    A-->>I: handled = true
