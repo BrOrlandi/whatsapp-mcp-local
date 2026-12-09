@@ -25,11 +25,12 @@ config:
 ---
 sequenceDiagram
     participant I as Cliente de IA
-    participant A as Daemon local
-    participant W as wacli sync
-    participant Z as WhatsApp
+    %% Cada participante entra na primeira interação do fluxo.
+    create participant A as Daemon local
     I->>A: send_text_message
+    create participant W as wacli sync
     A->>W: Delega o envio pelo socket
+    create participant Z as WhatsApp
     W->>Z: Envia o texto para a conversa
     Z-->>W: Confirma o envio
     W-->>A: Resultado do envio

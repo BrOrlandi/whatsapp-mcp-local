@@ -25,15 +25,16 @@ config:
 ---
 sequenceDiagram
     participant I as Cliente de IA
-    participant A as Daemon local
-    participant S as state.db
-    participant M as ffmpeg e Whisper
+    %% Cada participante entra na primeira interação do fluxo.
+    create participant A as Daemon local
     I->>A: transcribe_audio
+    create participant S as state.db
     A->>S: Procura a transcrição
     alt Texto já salvo
     S-->>A: Transcrição existente
     else Primeiro pedido
     A->>A: Reúne o contexto e baixa o áudio
+    create participant M as ffmpeg e Whisper
     A->>M: Converte para WAV e transcreve
     M-->>A: Texto reconhecido
     A->>S: Salva a transcrição

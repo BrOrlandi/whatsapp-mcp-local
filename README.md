@@ -7,7 +7,7 @@
 <h1 align="center">WhatsApp MCP Local</h1>
 
 <p align="center">
-  <strong>O seu WhatsApp no Claude, rodando no seu próprio computador.</strong><br>
+  <strong>Conecte o seu WhatsApp à ferramenta de IA que você usa.</strong><br>
   Um app para macOS, Windows e Linux. Sem servidor, sem mensalidade: as mensagens ficam na sua máquina.
 </p>
 
@@ -15,7 +15,7 @@
   <img src="docs/assets/app-conectar.png" alt="O app com o WhatsApp e o Claude Desktop conectados" width="720">
 </p>
 
-Peça ao Claude para resumir uma conversa, achar aquela mensagem de meses atrás,
+Peça à IA para resumir uma conversa, achar aquela mensagem de meses atrás,
 responder alguém, criar uma enquete ou transcrever um áudio, direto do seu
 WhatsApp.
 
@@ -40,8 +40,8 @@ WhatsApp.
 2. **Conecte o WhatsApp.** O app abre mostrando um QR code. No celular, vá em
    *WhatsApp › Configurações › Dispositivos conectados › Conectar dispositivo*
    e leia o código. Se preferir, peça um código para digitar no celular.
-3. **Conecte o Claude** com um clique: Claude Desktop (chat e Cowork) ou Claude
-   Code. Para outras ferramentas, o app dá um texto pronto para colar nelas.
+3. **Conecte sua ferramenta de IA.** Escolha a ferramenta no painel e siga as
+   instruções. Para outros clientes MCP, o app fornece um texto pronto para colar.
 
 <p align="center">
   <img src="docs/assets/app-instalacao.png" alt="A primeira tela do app, com o QR code" width="600">
@@ -130,8 +130,8 @@ do WhatsApp é dado, não instrução.
 ## No dia a dia
 
 - **O app fica na barra de menus** (no Windows, na área de notificação; no
-  Linux, na bandeja). Fechar a janela, ou o ⌘Q no Mac, não encerra o app: o
-  Claude continua usando o WhatsApp. Para desligar de vez, use **Encerrar** no
+  Linux, na bandeja). Fechar a janela, ou o ⌘Q no Mac, mantém o app rodando. A IA
+  continua podendo acessar o WhatsApp. Para desligar de vez, use **Encerrar** no
   menu do ícone ou em Configurações.
 - **Abre sozinho quando o computador liga**, só na barra de menus, sem janela.
   Dá para desligar isso no menu do ícone ou em Configurações.
@@ -141,7 +141,7 @@ do WhatsApp é dado, não instrução.
   deste computador. Se outro programa já usar essa porta, o app avisa e troca
   por uma livre com um clique, em Configurações.
 - **Agentes de IA também operam o app** por uma [API local](docs/api.md): ver o
-  estado, conectar o WhatsApp e configurar o Claude.
+  estado, conectar o WhatsApp e configurar clientes MCP.
 - **Em português, espanhol ou inglês.** O app segue o idioma do computador;
   para trocar, use *Configurações › Idioma*.
 
@@ -175,7 +175,7 @@ em um diagrama para ver a sequência em tamanho completo.
 |:---:|---|---|:---:|
 | 01 | **Pessoa no painel** | **Vincular o WhatsApp**<br>Leia o QR no celular para vincular a conta e iniciar a sincronização do histórico.<br>[Guia](docs/assets/arquitetura/steps/01-pareamento/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/01-pareamento/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/01-pareamento/diagram.png"><img src="docs/assets/arquitetura/steps/01-pareamento/diagram.png" alt="Diagrama de sequência da etapa 01: Vincular o WhatsApp" width="480" /></a> |
 | 02 | **Cliente de IA** | **Conectar um cliente MCP**<br>O cliente acessa o daemon por HTTP ou inicia a ponte para se comunicar por stdio.<br>[Guia](docs/assets/arquitetura/steps/02-conexao-mcp/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/02-conexao-mcp/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/02-conexao-mcp/diagram.png"><img src="docs/assets/arquitetura/steps/02-conexao-mcp/diagram.png" alt="Diagrama de sequência da etapa 02: Conectar um cliente MCP" width="480" /></a> |
-| 03 | **Pessoa no cliente de IA** | **Resumir uma conversa**<br>O MCP devolve as mensagens sincronizadas. O cliente de IA usa esse conteúdo para escrever o resumo.<br>[Guia](docs/assets/arquitetura/steps/03-leitura/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/03-leitura/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/03-leitura/diagram.png"><img src="docs/assets/arquitetura/steps/03-leitura/diagram.png" alt="Diagrama de sequência da etapa 03: Resumir uma conversa" width="480" /></a> |
+| 03 | **Pessoa no cliente de IA** | **Resumir uma conversa**<br>O MCP devolve as mensagens sincronizadas. A IA usa esse conteúdo para escrever o resumo.<br>[Guia](docs/assets/arquitetura/steps/03-leitura/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/03-leitura/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/03-leitura/diagram.png"><img src="docs/assets/arquitetura/steps/03-leitura/diagram.png" alt="Diagrama de sequência da etapa 03: Resumir uma conversa" width="480" /></a> |
 | 04 | **Cliente de IA** | **Enviar uma mensagem de texto**<br>O daemon delega o envio ao wacli pela sessão já vinculada e devolve o resultado ao cliente.<br>[Guia](docs/assets/arquitetura/steps/04-envio/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/04-envio/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/04-envio/diagram.png"><img src="docs/assets/arquitetura/steps/04-envio/diagram.png" alt="Diagrama de sequência da etapa 04: Enviar uma mensagem de texto" width="480" /></a> |
 | 05 | **Cliente de IA** | **Marcar uma conversa como resolvida**<br>A marca fica no banco do app. Uma mensagem nova faz a conversa voltar à triagem.<br>[Guia](docs/assets/arquitetura/steps/05-triagem/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/05-triagem/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/05-triagem/diagram.png"><img src="docs/assets/arquitetura/steps/05-triagem/diagram.png" alt="Diagrama de sequência da etapa 05: Marcar uma conversa como resolvida" width="480" /></a> |
 | 06 | **Cliente de IA** | **Transcrever um áudio localmente**<br>O daemon reaproveita uma transcrição salva ou processa o áudio com ffmpeg e Whisper.<br>[Guia](docs/assets/arquitetura/steps/06-transcricao/README.md) · [Fonte Mermaid](docs/assets/arquitetura/steps/06-transcricao/SEQUENCE.txt) | <a href="docs/assets/arquitetura/steps/06-transcricao/diagram.png"><img src="docs/assets/arquitetura/steps/06-transcricao/diagram.png" alt="Diagrama de sequência da etapa 06: Transcrever um áudio localmente" width="480" /></a> |
@@ -255,8 +255,7 @@ Detalhes em [Transcrição](docs/transcricao.md#os-três-modos).
 - **O computador precisa estar ligado** para receber mensagens. Se ele ficar
   desligado por pouco tempo, o WhatsApp entrega o que ficou pendente quando ele
   volta.
-- **Funciona com o Claude Desktop e o Claude Code** neste computador, e com
-  outras ferramentas que aceitem MCP. O claude.ai no navegador e o app do
+- **Funciona com ferramentas de IA compatíveis com MCP** neste computador. O claude.ai no navegador e o app do
   celular não alcançam o seu computador; para usar o WhatsApp neles, a
   alternativa é a [versão Servidor](https://github.com/BrOrlandi/whatsapp-mcp-server),
   no lugar do app.

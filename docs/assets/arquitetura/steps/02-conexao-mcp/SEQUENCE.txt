@@ -24,14 +24,15 @@ config:
 ---
 sequenceDiagram
     participant I as Cliente de IA
-    participant B as Ponte stdio
-    participant A as Daemon local
-    alt Cliente configurado por HTTP
-    I->>A: initialize em /mcp
-    A-->>I: Capacidades do servidor
-    else Cliente configurado por stdio
+    %% Cada participante entra na primeira interação do fluxo.
+    alt Cliente configurado por stdio
+    create participant B as Ponte stdio
     I->>B: initialize por stdio
+    create participant A as Daemon local
     B->>A: Encaminha por HTTP
     A-->>B: Capacidades do servidor
     B-->>I: Resposta por stdio
+    else Cliente configurado por HTTP
+    I->>A: initialize em /mcp
+    A-->>I: Capacidades do servidor
     end

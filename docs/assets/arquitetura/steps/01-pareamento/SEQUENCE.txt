@@ -25,13 +25,14 @@ config:
 ---
 sequenceDiagram
     participant P as Pessoa
-    participant A as Painel local
-    participant W as wacli
-    participant C as WhatsApp no celular
+    %% Cada participante entra na primeira interação do fluxo.
+    create participant A as Painel local
     P->>A: Inicia o pareamento
+    create participant W as wacli
     A->>W: Inicia wacli auth
     W-->>A: QR para vincular a conta
     A-->>P: Exibe o QR
+    create participant C as WhatsApp no celular
     P->>C: Escaneia em Dispositivos conectados
     W-->>A: Conta vinculada
     A->>W: Supervisor inicia sync --follow

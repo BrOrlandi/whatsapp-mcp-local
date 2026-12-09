@@ -5,7 +5,7 @@
 | Pedido | Resposta | Por quê? |
 |---|---|---|
 | Buscar as mensagens de uma conversa pelo identificador | Mensagens disponíveis no histórico local | O wacli consulta a cópia sincronizada. |
-| Resumir o conteúdo retornado | Resumo no cliente de IA | O cliente recebeu o texto necessário para responder ao pedido. |
+| Resumir o conteúdo retornado | Resumo no cliente de IA | A IA usa as mensagens retornadas para escrever o resumo. |
 
 Quando o identificador da conversa ainda é desconhecido, o cliente pode localizá-lo com `list_chats`.
 

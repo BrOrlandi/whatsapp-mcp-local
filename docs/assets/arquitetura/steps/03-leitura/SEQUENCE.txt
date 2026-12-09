@@ -25,11 +25,12 @@ config:
 ---
 sequenceDiagram
     participant P as Pessoa
-    participant I as Cliente de IA
-    participant A as Daemon local
-    participant W as wacli
+    %% Cada participante entra na primeira interação do fluxo.
+    create participant I as Cliente de IA
     P->>I: Pede um resumo da conversa
+    create participant A as Daemon local
     I->>A: get_chat_messages
+    create participant W as wacli
     A->>W: messages list em modo de leitura
     W-->>A: Mensagens do histórico local
     A-->>I: Mensagens da conversa

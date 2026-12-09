@@ -24,9 +24,10 @@ config:
 ---
 sequenceDiagram
     participant I as Cliente de IA
-    participant A as Daemon local
-    participant S as state.db
+    %% Cada participante entra na primeira interação do fluxo.
+    create participant A as Daemon local
     I->>A: mark_handled com a conversa
+    create participant S as state.db
     A->>S: Grava a marca e a data
     S-->>A: Gravação concluída
     A-->>I: handled = true
