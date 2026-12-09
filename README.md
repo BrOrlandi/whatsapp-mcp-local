@@ -149,6 +149,28 @@ do WhatsApp é dado, não instrução.
   <img src="docs/assets/app-whatsapp.png" alt="As conversas recentes no app, para comparar com o celular" width="720">
 </p>
 
+## Arquitetura local
+
+O Claude Code chama as ferramentas por HTTP. O Claude Desktop e o Cowork usam
+a ponte `whatsapp-mcp-bridge`, que recebe os pedidos por stdio e os encaminha
+ao mesmo endereço local. Quem mantém a conexão com o WhatsApp é o processo
+`wacli sync --follow`, supervisionado pelo app.
+
+[![Arquitetura local: clientes MCP, daemon Go, sincronização com o WhatsApp e bancos SQLite](docs/assets/arquitetura/architecture.png)](docs/assets/arquitetura/architecture.png)
+
+[Baixar o desenho editável para abrir no Excalidraw](docs/assets/arquitetura/architecture.excalidraw)
+
+- **Resumir uma conversa.** O app consulta as mensagens já sincronizadas no
+  `wacli.db` e devolve o resultado ao cliente de IA, que prepara o resumo.
+- **Enviar uma mensagem.** O app delega o envio ao processo de sincronização
+  pelo socket do wacli. Assim, o cliente usa a sessão que já está conectada.
+- **Marcar uma conversa como resolvida.** O app salva a marca no seu próprio
+  banco, o `state.db`, onde também guarda as transcrições.
+
+A versão de terminal roda o mesmo núcleo. Para entender o pareamento, a busca
+de histórico e as operações que pausam a sincronização, veja
+[Como funciona](docs/como-funciona.md).
+
 ## Prefere o terminal ou um servidor?
 
 Para um servidor sem tela ou um computador que fica ligado o tempo todo, existe
