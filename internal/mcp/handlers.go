@@ -98,6 +98,8 @@ type arguments struct {
 	Participants         []string `json:"participants"`
 	Description          *string  `json:"description"`
 	Reset                bool     `json:"reset"`
+	Label                string   `json:"label"`
+	Color                *int     `json:"color"`
 
 	OlderThan   int `json:"older_than_days"`
 	MinMegabyte int `json:"min_megabytes"`
@@ -149,6 +151,9 @@ func (s *Server) handlers() map[string]func(context.Context, arguments) map[stri
 		"send_poll":           s.sendPoll,
 		"get_poll_results":    s.pollResults,
 		"organise_chat":       s.organiseChat,
+		"list_labels":         s.listLabels,
+		"label_chat":          s.labelChat,
+		"manage_label":        s.manageLabel,
 
 		"forward_message":  s.forwardMessage,
 		"mark_chat_read":   s.markChatRead,
