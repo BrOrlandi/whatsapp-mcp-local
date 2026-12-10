@@ -48,7 +48,10 @@ func TestManageLabelArgs(t *testing.T) {
 }
 
 func TestFindLabel(t *testing.T) {
-	labels := []waLabel{{ID: "1", Name: "Novo cliente"}, {ID: "2", Name: "Pago"}, {ID: "3", Name: "pago"}, {ID: "10", Name: "1"}}
+	labels := []waLabel{{ID: "1", Name: "Novo cliente"}, {ID: "2", Name: "Pago"}, {ID: "3", Name: "pago"}, {ID: "10", Name: "1"}, {ID: "11", Name: "\u200eUnread"}}
+	if l, err := findLabel(labels, "unread"); err != nil || l.ID != "11" {
+		t.Errorf("a name behind a direction mark = %+v %v", l, err)
+	}
 	if l, err := findLabel(labels, " novo CLIENTE"); err != nil || l.ID != "1" {
 		t.Errorf("by name = %+v %v", l, err)
 	}
