@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // WhatsApp Business labels (the app calls them Lists). wacli keeps the labels
@@ -68,6 +69,18 @@ func chatsOf(associations []labelAssociation) []string {
 	return chats
 }
 
+// labelKey is how label names compare: WhatsApp puts an invisible direction
+// mark before the built-in lists' names (U+200E "Unread").
+func labelKey(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, name)
+	return strings.ToLower(strings.TrimSpace(name))
+}
+
 // findLabel picks a label by exact ID, then by name, ignoring case.
 func findLabel(labels []waLabel, ref string) (waLabel, error) {
 	ref = strings.TrimSpace(ref)
@@ -78,7 +91,7 @@ func findLabel(labels []waLabel, ref string) (waLabel, error) {
 	}
 	var found []waLabel
 	for _, l := range labels {
-		if strings.EqualFold(strings.TrimSpace(l.Name), ref) {
+		if labelKey(l.Name) == labelKey(ref) {
 			found = append(found, l)
 		}
 	}
