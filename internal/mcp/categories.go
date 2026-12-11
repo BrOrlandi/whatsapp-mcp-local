@@ -39,6 +39,7 @@ var toolCategories = map[string]string{
 	"list_unanswered":     CategoryRead,
 	"list_mentions":       CategoryRead,
 	"media_stats":         CategoryRead,
+	"list_labels":         CategoryRead,
 
 	"save_transcript": CategoryLocal,
 	"sync_history":    CategoryLocal,
@@ -66,6 +67,8 @@ var toolCategories = map[string]string{
 
 	"organise_chat":    CategoryOrganise,
 	"mark_chat_unread": CategoryOrganise, // only how this account shows the chat; nothing is sent
+	"label_chat":       CategoryOrganise, // the label shows on this account's devices only
+	"manage_label":     CategoryOrganise,
 }
 
 // ToolCategory is the category of a tool, empty for an unknown one.

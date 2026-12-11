@@ -4,6 +4,21 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), com versões em
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Adicionado
+
+- **Etiquetas do WhatsApp Business.** Três ferramentas novas: `list_labels`
+  mostra as etiquetas da conta, as conversas de uma etiqueta ou as etiquetas
+  de uma conversa; `label_chat` põe ou tira uma etiqueta de uma conversa, pelo
+  nome ou pelo id; e `manage_label` renomeia, muda a cor ou apaga uma
+  etiqueta (apagar pede confirmação). Etiquetas novas se criam no celular e
+  aparecem aqui depois de sincronizar. As etiquetas só aparecem nos aparelhos
+  da sua conta: nada é enviado, e a outra pessoa não vê nada. O app lista as
+  etiquetas que viu sincronizar, então uma mudada no celular com o computador
+  desligado pode faltar até a próxima sincronização. Precisa do wacli X.Y.Z
+  ou mais novo.
+
 ## [1.10.0] - 2026-12-06
 
 ### Adicionado
