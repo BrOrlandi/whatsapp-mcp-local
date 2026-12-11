@@ -81,6 +81,7 @@ type Message struct {
 	Revoked    bool       `json:"revoked,omitempty"`
 	Location   any        `json:"location,omitempty"`
 	Poll       any        `json:"poll,omitempty"`
+	Contact    any        `json:"contact,omitempty"`
 }
 
 type Media struct {

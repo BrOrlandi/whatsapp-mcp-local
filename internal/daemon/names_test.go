@@ -53,6 +53,7 @@ func TestNamesAndChatIDsAreAcceptedAsInV180(t *testing.T) {
 		{"send_text_message", map[string]any{"to": "Mãe", "text": "oi"}, "send text --to Mãe --message oi"},
 		{"send_location", map[string]any{"to": "Mãe", "latitude": -23.5, "longitude": -46.6}, "send location --to Mãe"},
 		{"send_poll", map[string]any{"to": "Mãe", "question": "Q?", "options": []string{"a", "b"}}, "send poll --to Mãe --question Q?"},
+		{"send_contact", map[string]any{"to": "Mãe", "name": "Demo", "phones": []string{"+55 11 91234-5678"}}, "send contact --to Mãe --name Demo --phone 5511912345678"},
 		{"get_profile_picture", map[string]any{"to": "Mãe"}, "profile picture-info --jid Mãe"},
 		{"forward_message", map[string]any{"message_id": "M1", "to": "Lucas"}, "messages forward --chat " + testMae + " --id M1 --to Lucas"},
 		{"send_typing", map[string]any{"to": "Mãe"}, "presence typing --to Mãe"},
@@ -78,8 +79,8 @@ func TestNamesAndChatIDsAreAcceptedAsInV180(t *testing.T) {
 	}
 
 	// A draft resolves the name to the chat, as in 1.8.0.
-	for _, tool := range []string{"send_text_message", "send_media_message"} {
-		args := map[string]any{"to": "Mãe", "text": "oi", "url": "https://example.com/a.png", "type": "image",
+	for _, tool := range []string{"send_text_message", "send_media_message", "send_contact"} {
+		args := map[string]any{"to": "Mãe", "text": "oi", "url": "https://example.com/a.png", "type": "image", "name": "Demo", "phones": []string{"5511912345678"},
 			"dry_run": true}
 		res, isErr := callTool(t, port, tool, args)
 		refused(tool, res, isErr)

@@ -55,6 +55,8 @@ type arguments struct {
 	Question   string   `json:"question"`
 	Options    []string `json:"options"`
 	MaxAnswers int      `json:"max_answers"`
+	Phones     []string `json:"phones"`
+	Org        string   `json:"org"`
 	Action     string   `json:"action"`
 	Language   string   `json:"language"`
 	Refresh    bool     `json:"refresh"`
@@ -147,6 +149,7 @@ func (s *Server) handlers() map[string]func(context.Context, arguments) map[stri
 		"get_profile_picture": s.profilePicture,
 		"send_location":       s.sendLocation,
 		"send_poll":           s.sendPoll,
+		"send_contact":        s.sendContact,
 		"get_poll_results":    s.pollResults,
 		"organise_chat":       s.organiseChat,
 
@@ -1023,6 +1026,49 @@ func (s *Server) sendPoll(ctx context.Context, a arguments) map[string]any {
 	}
 	out, err := s.delegated(ctx, args...)
 	return s.sent(ctx, out, err, webhook.Sent{Poll: map[string]any{"question": a.Question, "options": a.Options, "max_answers": maxAnswers}})
+}
+
+// maxContactPhones bounds the numbers on one card: a person's card, not a
+// list of contacts.
+const maxContactPhones = 10
+
+// sendContact sends a contact card (vCard), the way the phone shares a
+// contact: the recipient sees the name with buttons to message or save each
+// number, instead of a number pasted as text.
+func (s *Server) sendContact(ctx context.Context, a arguments) map[string]any {
+	name := strings.TrimSpace(a.Name)
+	if strings.TrimSpace(a.To) == "" || name == "" {
+		return toolError("to and name are required")
+	}
+	if len(a.Phones) == 0 {
+		return toolError("phones needs at least one phone number with country code")
+	}
+	if len(a.Phones) > maxContactPhones {
+		return toolError("a contact card carries at most %d phone numbers", maxContactPhones)
+	}
+	args := []string{"send", "contact", "--to", a.To, "--name", name}
+	phones := make([]string, 0, len(a.Phones))
+	for _, p := range a.Phones {
+		digits := phoneDigits(strings.TrimSpace(p))
+		if digits == "" {
+			return toolError("phone %q is not a phone number with country code, such as +55 11 91234-5678", p)
+		}
+		phones = append(phones, "+"+digits)
+		args = append(args, "--phone", digits)
+	}
+	org := strings.TrimSpace(a.Org)
+	if org != "" {
+		args = append(args, "--org", org)
+	}
+	contact := map[string]any{"name": name, "phones": phones}
+	if org != "" {
+		contact["org"] = org
+	}
+	if a.DryRun {
+		return s.dryRun(ctx, a.To, map[string]any{"contact": contact})
+	}
+	out, err := s.delegated(ctx, args...)
+	return s.sent(ctx, out, err, webhook.Sent{Contact: contact})
 }
 
 func (s *Server) editMessage(ctx context.Context, a arguments) map[string]any {

@@ -121,6 +121,15 @@ func testMessaging(t *testing.T, a *app, r *receiver) {
 
 	send("send_location", obj{"to": to, "latitude": -21.1767, "longitude": -47.8208, "name": label, "address": "Ribeirão Preto"})
 
+	// A contact card: its dry run names the card, then it goes as one. The
+	// card carries the recipient's own number (WMCP_TO may be a JID).
+	phone, _, _ := strings.Cut(to, "@")
+	card := a.call("send_contact", obj{"to": to, "name": label + " contato", "phones": []string{phone}, "dry_run": true})
+	if get(card, "sent") != false || str(card, "draft.contact.name") != label+" contato" {
+		t.Errorf("send_contact dry run = %s", clipAny(card))
+	}
+	send("send_contact", obj{"to": to, "name": label + " contato", "phones": []string{phone}, "org": "WhatsApp MCP"})
+
 	pollID := send("send_poll", obj{"to": to, "question": label + " enquete", "options": []string{"sim", "não"}})
 	a.call("get_poll_results", obj{"message_id": pollID, "chat_jid": chat})
 

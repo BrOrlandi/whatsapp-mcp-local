@@ -257,6 +257,17 @@ func definitions() []any {
 			}, "required": []string{"to", "question", "options"}},
 		},
 		map[string]any{
+			"name":        "send_contact",
+			"description": "Send a contact card (vCard), the way the phone shares a contact: the recipient sees the name and can message or save each number with one tap. Use it whenever the user wants someone's contact passed on, instead of writing the number in a text. dry_run returns the card and its recipient without sending.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
+				"to":      stringSchema("Recipient JID or phone number with country code."),
+				"name":    stringSchema("Name shown on the card."),
+				"phones":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": 10, "description": "The contact's phone numbers with country code, for example +55 11 91234-5678. At least one."},
+				"org":     stringSchema("Optional company or business shown on the card."),
+				"dry_run": dryRunSchema(),
+			}, "required": []string{"to", "name", "phones"}},
+		},
+		map[string]any{
 			"name":        "get_poll_results",
 			"description": "Read the tally of a poll, option by option, with who voted for each where WhatsApp reveals it. Each voter's selected is their current choice; an empty selected means they took their vote back. A vote that could not be read is not listed.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
