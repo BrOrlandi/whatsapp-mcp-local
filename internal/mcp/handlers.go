@@ -19,6 +19,7 @@ import (
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/index"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/state"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/wacli"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/webhook"
 )
 
@@ -1077,10 +1078,16 @@ func (s *Server) sendContact(ctx context.Context, a arguments) map[string]any {
 	return s.sent(ctx, out, err, webhook.Sent{Contact: contact})
 }
 
-// olderWacli reports whether wacli refused a command it does not have yet.
+// olderWacli reports whether wacli refused a command it does not have yet:
+// only its own refusal counts, never a send that timed out or answered
+// something unreadable, whose error carries the arguments (the contact's name
+// may read "unknown command") and which may have gone out.
 func olderWacli(err error) bool {
-	msg := err.Error()
-	return strings.Contains(msg, "unknown flag") || strings.Contains(msg, "unknown command")
+	var refusal *wacli.Error
+	if uncertainSend(err) || !errors.As(err, &refusal) {
+		return false
+	}
+	return strings.HasPrefix(refusal.Message, "unknown flag") || strings.HasPrefix(refusal.Message, "unknown command")
 }
 
 func (s *Server) editMessage(ctx context.Context, a arguments) map[string]any {
