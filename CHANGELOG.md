@@ -4,6 +4,18 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), com versões em
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Adicionado
+
+- **Enviar cartão de contato.** A ferramenta nova `send_contact` manda um
+  contato do jeito que o celular compartilha: quem recebe vê o nome e, com um
+  toque, conversa com o número ou salva o contato, em vez de receber o número
+  escrito numa mensagem. Leva um ou mais números (com DDI), a empresa se
+  quiser, e aceita `dry_run` para mostrar o cartão antes de enviar.
+
+Inclui o wacli 0.28.0, que envia cartões de contato.
+
 ## [1.10.1] - 2026-12-11
 
 ### Corrigido

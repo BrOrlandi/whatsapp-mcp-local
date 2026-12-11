@@ -67,9 +67,9 @@ log fica em `build/integration/`. Tudo verde é condição para publicar.
 5. **Mensagens**, para `WMCP_TO`, com um webhook (`include_own`) recebendo tudo:
    `dry_run`, `send_typing`, texto (o webhook chega, assinado, e a busca acha),
    resposta citando, reação (e o webhook dela), edição, o recibo de entrega do
-   outro celular, localização, enquete e `get_poll_results`, encaminhar (com e
-   sem `dry_run`), imagem, documento e áudio feitos no Mac de testes (`sips`,
-   `say`), `download_media` com link, `transcribe_audio`, `save_transcript` (a busca
+   outro celular, localização, cartão de contato (com e sem `dry_run`), enquete
+   e `get_poll_results`, encaminhar (com e sem `dry_run`), imagem, documento e
+   áudio feitos no Mac de testes (`sips`, `say`), `download_media` com link, `transcribe_audio`, `save_transcript` (a busca
    acha o texto salvo), `purge_media` da conversa, `sync_history`,
    `mark_chat_unread` seguido de `mark_chat_read` (sem confirmação de leitura,
    a conversa volta como estava) e a prévia de `delete_message`, que não apaga. Cada envio

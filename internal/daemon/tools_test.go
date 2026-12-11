@@ -252,6 +252,49 @@ func TestNewToolsReachWacliTheRightWay(t *testing.T) {
 		t.Errorf("the draft of a voice note by URL must say its format is checked only when sending: %v", res)
 	}
 
+	// A contact card goes through the running sync as a native card: one
+	// --phone per number, as digits, with the company when there is one.
+	res, isErr = callTool(t, port, "send_contact", map[string]any{"to": testMae, "name": "Barbearia Demo",
+		"phones": []string{"+55 (11) 91234-5678", "5511900000003"}, "org": "Barbeiro App"})
+	if isErr || res["message_id"] != "CARD" || res["chat_jid"] != testMae {
+		t.Fatalf("send_contact: %v", res)
+	}
+	if log := argsLog(); !strings.Contains(log, "send contact --to "+testMae+" --name Barbearia Demo --phone 5511912345678 --phone 5511900000003 --org Barbeiro App\n") {
+		t.Errorf("contact card not sent as one:\n%s", log)
+	}
+	// Its dry run runs nothing, and shows the card and the recipient.
+	before = argsLog()
+	res, isErr = callTool(t, port, "send_contact", map[string]any{"to": "+55 11 90000-0001", "name": "Barbearia Demo",
+		"phones": []string{"+55 11 91234-5678"}, "dry_run": true})
+	card, _ := res["draft"].(map[string]any)["contact"].(map[string]any)
+	if isErr || res["sent"] != false || res["recipient"].(map[string]any)["jid"] != testMae || card["name"] != "Barbearia Demo" ||
+		fmt.Sprint(card["phones"]) != "[+5511912345678]" || card["org"] != nil {
+		t.Errorf("send_contact dry run: %v", res)
+	}
+	if argsLog() != before {
+		t.Error("a send_contact dry run ran wacli")
+	}
+	// A card without a number, with a number that is not one, or with too
+	// many, is refused before wacli is called.
+	for _, bad := range []map[string]any{
+		{"to": testMae, "phones": []string{"5511912345678"}},
+		{"to": testMae, "name": "Demo"},
+		{"to": testMae, "name": "Demo", "phones": []string{}},
+		{"to": testMae, "name": "Demo", "phones": []string{"Barbearia"}},
+		{"to": testMae, "name": "Demo", "phones": []string{"123"}},
+		{"to": testMae, "name": "Demo", "phones": []string{"5511912345678@s.whatsapp.net"}},
+		{"name": "Demo", "phones": []string{"5511912345678"}},
+		{"to": testMae, "name": "Demo", "phones": []string{"5511900000001", "5511900000002", "5511900000003", "5511900000004",
+			"5511900000005", "5511900000006", "5511900000007", "5511900000008", "5511900000009", "5511900000010", "5511900000011"}},
+	} {
+		if res, isErr := callTool(t, port, "send_contact", bad); !isErr {
+			t.Errorf("send_contact %v should be refused: %v", bad, res)
+		}
+	}
+	if argsLog() != before {
+		t.Error("a refused send_contact ran wacli")
+	}
+
 	// Forwarding and deleting for me need the store: sync pauses.
 	if res, isErr := callTool(t, port, "forward_message", map[string]any{"message_id": "M1", "to": testLucas}); isErr {
 		t.Fatalf("forward: %v", res)
