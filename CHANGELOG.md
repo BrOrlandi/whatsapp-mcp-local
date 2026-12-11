@@ -4,7 +4,26 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), com versões em
 [SemVer](https://semver.org/lang/pt-BR/).
 
-## [1.10.0] - 2026-12-06
+## [1.10.1] - 2026-12-11
+
+### Corrigido
+
+- **Os erros da transcrição de áudios aparecem nos Logs.** Quando a
+  transcrição não conseguia instalar ou trocar os programas dela, ou a versão
+  que usa a placa de vídeo não funcionava e o app passava para a do
+  processador, o aviso não ia para o arquivo de log do app, e ninguém o via.
+  Agora ele vai, junto com a troca dos programas que deu certo, e chega ao
+  suporte quando você manda os Logs. Obrigado, @Christian-Sidak, que achou o
+  problema.
+- **Linux: o app volta a funcionar em computadores com processadores mais
+  antigos.** Desde a 1.8, em alguns processadores Intel e AMD de 64 bits mais
+  antigos, a parte do app que conversa com o WhatsApp não abria ("CPU ISA
+  level is lower than required"), no AppImage, no `.deb`, na linha de comando
+  e no servidor em Docker.
+
+Inclui o wacli 0.28.0, que corrige o Linux em processadores mais antigos,
+guarda o texto das respostas da Meta AI (que passam a aparecer na conversa e
+na busca) e baixa arquivos grandes usando menos memória.
 
 ### Adicionado
 
