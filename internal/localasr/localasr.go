@@ -248,11 +248,11 @@ func (e *Engine) UpgradeIfOutdated() bool {
 	e.install = Install{State: "running", At: time.Now()}
 	e.mu.Unlock()
 	go func() {
-		err := e.installPrograms(context.Background())
+		installed, err := e.installPrograms(context.Background())
 		if err != nil {
 			log.Printf("transcription: replacing the programs failed: %v", err)
-		} else {
-			log.Printf("transcription: the programs were replaced (%s engine)", sidecar.InstalledAccel(e.data))
+		} else if installed != "" {
+			log.Printf("transcription: the programs were replaced (%s)", installed)
 		}
 		e.setInstall(func(i *Install) {
 			if err != nil {
@@ -272,7 +272,9 @@ func (e *Engine) UpgradeIfOutdated() bool {
 // does not move a CPU install to the 660 MB CUDA one) and moves on when one
 // does not start: a CUDA engine without the Visual C++ runtime falls back to
 // the CPU one.
-func (e *Engine) installPrograms(ctx context.Context) error {
+//
+// It returns what it installed, empty when the programs needed nothing.
+func (e *Engine) installPrograms(ctx context.Context) (installed string, err error) {
 	s := e.Status()
 	// Programs of ours that do not start here are fetched again: a copy
 	// damaged on disk, or one from before the archive was fixed. Programs
@@ -281,9 +283,9 @@ func (e *Engine) installPrograms(ctx context.Context) error {
 	failing := ours && s.Unavailable != ""
 	if !(s.Whisper == "" || s.FFmpeg == "" || s.Install.Error != "" || failing || e.Outdated()) {
 		if s.Unavailable != "" {
-			return unavailableError(s.Unavailable)
+			return "", unavailableError(s.Unavailable)
 		}
-		return nil
+		return "", nil
 	}
 	accel := ""
 	if ours {
@@ -294,7 +296,7 @@ func (e *Engine) installPrograms(ctx context.Context) error {
 	}
 	order := installOrder(sidecar.Candidates(), accel, func(p sidecar.Package) bool { return failing && sidecar.IsInstalled(e.data, p) })
 	if len(order) == 0 {
-		return errors.New(i18n.Tf("ainda não há transcrição local publicada para %s/%s", runtime.GOOS, runtime.GOARCH))
+		return "", errors.New(i18n.Tf("ainda não há transcrição local publicada para %s/%s", runtime.GOOS, runtime.GOARCH))
 	}
 	for i, pkg := range order {
 		e.setInstall(func(in *Install) {
@@ -304,19 +306,19 @@ func (e *Engine) installPrograms(ctx context.Context) error {
 			e.setInstall(func(in *Install) { in.Downloaded, in.Total = done, total })
 		})
 		if err != nil {
-			return err
+			return "", err
 		}
 		// The small package is tested before the large model is fetched:
 		// on a computer where the engine cannot run, the model would be
 		// 574 MB for nothing.
 		if s = e.Status(); s.Unavailable == "" {
-			return nil
+			return installedName(pkg), nil
 		}
 		if i+1 < len(order) {
 			log.Printf("transcription: the %s engine does not work here (%s); switching to the %s engine", strings.ToUpper(pkg.Accel), s.Unavailable, strings.ToUpper(order[i+1].Accel))
 		}
 	}
-	return unavailableError(s.Unavailable)
+	return "", unavailableError(s.Unavailable)
 }
 
 // installOrder is the order to try the candidates in: those of the kind
@@ -343,7 +345,7 @@ func installOrder(cands []sidecar.Package, accel string, failed func(sidecar.Pac
 }
 
 func (e *Engine) installAll(ctx context.Context) error {
-	if err := e.installPrograms(ctx); err != nil {
+	if _, err := e.installPrograms(ctx); err != nil {
 		return err
 	}
 	if s := e.Status(); s.Model == "" {
@@ -516,4 +518,13 @@ func lastLines(s string, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, " ")
+}
+
+// installedName says which archive was installed, for the log.
+func installedName(p sidecar.Package) string {
+	name := filepath.Base(p.URL)
+	if p.Accel == "" {
+		return name
+	}
+	return strings.ToUpper(p.Accel) + " engine, " + name
 }
