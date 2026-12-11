@@ -122,8 +122,12 @@ func testMessaging(t *testing.T, a *app, r *receiver) {
 	send("send_location", obj{"to": to, "latitude": -21.1767, "longitude": -47.8208, "name": label, "address": "Ribeirão Preto"})
 
 	// A contact card: its dry run names the card, then it goes as one. The
-	// card carries the recipient's own number (WMCP_TO may be a JID).
-	phone, _, _ := strings.Cut(to, "@")
+	// card carries the test account's own number, a phone even when WMCP_TO
+	// is a group.
+	phone := digits(str(a.call("whatsapp_status", nil), "account.phone"))
+	if phone == "" {
+		t.Fatal("whatsapp_status has no account phone for the contact card")
+	}
 	card := a.call("send_contact", obj{"to": to, "name": label + " contato", "phones": []string{phone}, "dry_run": true})
 	if get(card, "sent") != false || str(card, "draft.contact.name") != label+" contato" {
 		t.Errorf("send_contact dry run = %s", clipAny(card))
@@ -132,7 +136,7 @@ func testMessaging(t *testing.T, a *app, r *receiver) {
 	if d, ok := r.wait(t, "/msg", 60*time.Second, "the contact card's webhook", func(d delivery) bool {
 		return d.event == "message" && str(d.body, "message.id") == cardID
 	}); ok && (str(d.body, "message.contact.name") != label+" contato" || str(d.body, "message.contact.org") != "WhatsApp MCP" ||
-		!strings.Contains(mustJSON(get(d.body, "message.contact.phones")), digitsOnly(phone))) {
+		!strings.Contains(mustJSON(get(d.body, "message.contact.phones")), phone)) {
 		t.Errorf("contact card webhook = %s", clipAny(d.body))
 	}
 
@@ -332,13 +336,3 @@ func testGroups(t *testing.T, a *app) {
 }
 
 var _ = http.MethodGet
-
-// digitsOnly keeps the digits of a phone number, as the card carries it.
-func digitsOnly(v string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r
-		}
-		return -1
-	}, v)
-}
