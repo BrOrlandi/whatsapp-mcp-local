@@ -291,11 +291,11 @@ func definitions() []any {
 		},
 		map[string]any{
 			"name":        "manage_label",
-			"description": "Create, rename, recolor or delete a WhatsApp Business label on this account; the change reaches the phone and its other devices. Only when the user asks. delete needs confirm true and takes the label off every chat; without confirm it returns a preview.",
+			"description": "Rename, recolor or delete a WhatsApp Business label on this account; the change reaches the phone and its other devices. Only when the user asks. delete needs confirm true and takes the label off every chat; without confirm it returns a preview. New labels are created on the phone, and show up here after they sync.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
-				"action":  map[string]any{"type": "string", "enum": []string{"create", "edit", "delete"}},
-				"label":   stringSchema("Id of the label to edit or delete, as list_labels shows. Not used to create."),
-				"name":    stringSchema("Name of the new label, or the new name when editing."),
+				"action":  map[string]any{"type": "string", "enum": []string{"edit", "delete"}},
+				"label":   stringSchema("Id of the label to edit or delete, as list_labels shows."),
+				"name":    stringSchema("The new name, when editing."),
 				"color":   map[string]any{"type": "integer", "minimum": 0, "maximum": 19, "description": "Color, 0 to 19, as the WhatsApp apps number their colors."},
 				"confirm": boolSchema("Required to delete."),
 			}, "required": []string{"action"}},

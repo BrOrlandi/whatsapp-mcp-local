@@ -28,9 +28,8 @@ func TestManageLabelArgs(t *testing.T) {
 		a    arguments
 		want string
 	}{
-		{arguments{Action: "create", Name: " Donos ", Color: &two}, "labels create --name Donos --color 2"},
-		{arguments{Action: "create", Name: "Donos"}, "labels create --name Donos"},
 		{arguments{Action: "edit", Label: "7", Name: "Donos ativos"}, "labels edit --id 7 --name Donos ativos"},
+		{arguments{Action: "edit", Label: " 7 ", Name: " Donos ", Color: &two}, "labels edit --id 7 --name Donos --color 2"},
 		{arguments{Action: "edit", Label: "7", Color: &two}, "labels edit --id 7 --color 2"},
 		{arguments{Action: "delete", Label: "7"}, "labels delete --id 7"},
 	} {
@@ -39,11 +38,15 @@ func TestManageLabelArgs(t *testing.T) {
 			t.Errorf("%+v = %v %v, want %q", tc.a, args, err, tc.want)
 		}
 	}
-	for _, a := range []arguments{{Action: "create"}, {Action: "edit", Label: "7"}, {Action: "edit", Name: "x"},
-		{Action: "delete"}, {Action: "create", Name: "x", Color: &big}, {Action: "rename", Label: "7", Name: "x"}} {
+	for _, a := range []arguments{{Action: "edit", Label: "7"}, {Action: "edit", Name: "x"},
+		{Action: "delete"}, {Action: "edit", Label: "7", Color: &big}, {Action: "rename", Label: "7", Name: "x"}} {
 		if _, err := manageLabelArgs(a); err == nil {
 			t.Errorf("%+v should be refused", a)
 		}
+	}
+	// A new label needs an account-wide id; the phone hands it out.
+	if _, err := manageLabelArgs(arguments{Action: "create", Name: "Donos"}); err == nil || !strings.Contains(err.Error(), "created on the phone") {
+		t.Errorf("create = %v", err)
 	}
 }
 
@@ -77,6 +80,10 @@ func TestLabelsUnsupported(t *testing.T) {
 	err := labelsUnsupported(errors.New(`unknown command "labels" for "wacli"`))
 	if err == nil || !strings.Contains(err.Error(), "later version of the app") {
 		t.Errorf("err = %v", err)
+	}
+	stale := labelsUnsupported(errors.New("label 5 (Donos) was stored by an older wacli without its full definition; run `wacli sync --once`"))
+	if stale == nil || strings.Contains(stale.Error(), "wacli") || !strings.Contains(stale.Error(), "restarting the app") {
+		t.Errorf("stale label error = %v", stale)
 	}
 	if other := errors.New("boom"); labelsUnsupported(other) != other {
 		t.Error("other errors pass through")

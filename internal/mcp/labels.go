@@ -27,8 +27,14 @@ type labelAssociation struct {
 
 // labelsUnsupported explains the error of a wacli that has no labels yet.
 func labelsUnsupported(err error) error {
-	if err != nil && strings.Contains(err.Error(), "unknown command") {
+	switch {
+	case err == nil:
+		return nil
+	case strings.Contains(err.Error(), "unknown command"):
 		return fmt.Errorf("the wacli inside this app does not handle WhatsApp labels yet; it comes with a later version of the app")
+	case strings.Contains(err.Error(), "without its full definition"):
+		// Labels seen before the update come back in full at the next sync start.
+		return fmt.Errorf("this label has not synced in full since the app was updated; restarting the app syncs it again, then try once more")
 	}
 	return err
 }
@@ -173,24 +179,15 @@ func (s *Server) labelChat(ctx context.Context, a arguments) map[string]any {
 	return textResult(map[string]any{"done": true, "action": a.Action, "chat_jid": a.ChatJID, "result": out}, false)
 }
 
-// manageLabelArgs is the wacli command that creates, edits or deletes a label.
+// manageLabelArgs is the wacli command that edits or deletes a label.
+// Labels are created on the phone: a new one needs an id no other label on the
+// account uses, which the labels this computer saw cannot prove.
 func manageLabelArgs(a arguments) ([]string, error) {
 	id, name := strings.TrimSpace(a.Label), strings.TrimSpace(a.Name)
 	if a.Color != nil && (*a.Color < 0 || *a.Color > 19) {
 		return nil, fmt.Errorf("color must be between 0 and 19")
 	}
-	color := func(args []string) []string {
-		if a.Color != nil {
-			args = append(args, "--color", strconv.Itoa(*a.Color))
-		}
-		return args
-	}
 	switch a.Action {
-	case "create":
-		if name == "" {
-			return nil, fmt.Errorf("name is required to create a label")
-		}
-		return color([]string{"labels", "create", "--name", name}), nil
 	case "edit":
 		if id == "" {
 			return nil, fmt.Errorf("label is required: the id of the label to edit")
@@ -202,14 +199,19 @@ func manageLabelArgs(a arguments) ([]string, error) {
 		if name != "" {
 			args = append(args, "--name", name)
 		}
-		return color(args), nil
+		if a.Color != nil {
+			args = append(args, "--color", strconv.Itoa(*a.Color))
+		}
+		return args, nil
 	case "delete":
 		if id == "" {
 			return nil, fmt.Errorf("label is required: the id of the label to delete")
 		}
 		return []string{"labels", "delete", "--id", id}, nil
+	case "create":
+		return nil, fmt.Errorf("labels are created on the phone (WhatsApp Business, Labels); after it syncs here, label_chat can use it")
 	}
-	return nil, fmt.Errorf("action must be create, edit or delete")
+	return nil, fmt.Errorf("action must be edit or delete")
 }
 
 func (s *Server) manageLabel(ctx context.Context, a arguments) map[string]any {
@@ -217,26 +219,24 @@ func (s *Server) manageLabel(ctx context.Context, a arguments) map[string]any {
 	if err != nil {
 		return toolError("%v", err)
 	}
-	if a.Action != "create" {
-		// Edits take an id: a name could match the wrong label.
-		labels, err := s.readLabels(ctx)
-		if err != nil {
-			return toolError("%v", err)
+	// Edits take an id: a name could match the wrong label.
+	labels, err := s.readLabels(ctx)
+	if err != nil {
+		return toolError("%v", err)
+	}
+	var target *waLabel
+	for i := range labels {
+		if labels[i].ID == strings.TrimSpace(a.Label) {
+			target = &labels[i]
 		}
-		var target *waLabel
-		for i := range labels {
-			if labels[i].ID == strings.TrimSpace(a.Label) {
-				target = &labels[i]
-			}
-		}
-		if target == nil {
-			return toolError("no label has id %q; list_labels shows the ids", a.Label)
-		}
-		if a.Action == "delete" && !a.Confirm {
-			chats, _ := s.labelChats(ctx, target.ID)
-			return textResult(map[string]any{"preview": true, "label": target, "chats_labeled": len(chats),
-				"next": "call manage_label again with confirm true to delete it; the chats keep their messages and only lose the label, on the phone too"}, false)
-		}
+	}
+	if target == nil {
+		return toolError("no label has id %q; list_labels shows the ids", a.Label)
+	}
+	if a.Action == "delete" && !a.Confirm {
+		chats, _ := s.labelChats(ctx, target.ID)
+		return textResult(map[string]any{"preview": true, "label": target, "chats_labeled": len(chats),
+			"next": "call manage_label again with confirm true to delete it; the chats keep their messages and only lose the label, on the phone too"}, false)
 	}
 	out, err := s.delegatedOrExclusive(ctx, a.Action+" label", args...)
 	if err != nil {
