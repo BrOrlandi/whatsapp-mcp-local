@@ -51,6 +51,7 @@ var toolCategories = map[string]string{
 	"send_media_message": CategorySend,
 	"send_location":      CategorySend,
 	"send_poll":          CategorySend,
+	"send_contact":       CategorySend,
 	"react_to_message":   CategorySend,
 	"edit_message":       CategorySend,
 	"forward_message":    CategorySend,

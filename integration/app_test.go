@@ -108,7 +108,7 @@ var expectedTools = []string{
 	"health", "whatsapp_status", "list_chats", "get_chat_messages", "search_messages", "list_contacts",
 	"list_groups", "get_group", "send_text_message", "send_media_message", "download_media",
 	"transcribe_audio", "save_transcript", "sync_history", "delete_message", "edit_message",
-	"react_to_message", "check_numbers", "get_profile_picture", "send_location", "send_poll",
+	"react_to_message", "check_numbers", "get_profile_picture", "send_location", "send_poll", "send_contact",
 	"get_poll_results", "organise_chat", "forward_message", "mark_chat_read", "mark_chat_unread",
 	"send_typing", "get_message_context", "message_stats", "export_messages", "list_unread", "list_unanswered",
 	"list_mentions", "mark_handled", "snooze_chat", "manage_group_participants", "update_group",
