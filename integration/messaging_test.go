@@ -128,7 +128,13 @@ func testMessaging(t *testing.T, a *app, r *receiver) {
 	if get(card, "sent") != false || str(card, "draft.contact.name") != label+" contato" {
 		t.Errorf("send_contact dry run = %s", clipAny(card))
 	}
-	send("send_contact", obj{"to": to, "name": label + " contato", "phones": []string{phone}, "org": "WhatsApp MCP"})
+	cardID := send("send_contact", obj{"to": to, "name": label + " contato", "phones": []string{phone}, "org": "WhatsApp MCP"})
+	if d, ok := r.wait(t, "/msg", 60*time.Second, "the contact card's webhook", func(d delivery) bool {
+		return d.event == "message" && str(d.body, "message.id") == cardID
+	}); ok && (str(d.body, "message.contact.name") != label+" contato" || str(d.body, "message.contact.org") != "WhatsApp MCP" ||
+		!strings.Contains(mustJSON(get(d.body, "message.contact.phones")), digitsOnly(phone))) {
+		t.Errorf("contact card webhook = %s", clipAny(d.body))
+	}
 
 	pollID := send("send_poll", obj{"to": to, "question": label + " enquete", "options": []string{"sim", "não"}})
 	a.call("get_poll_results", obj{"message_id": pollID, "chat_jid": chat})
@@ -326,3 +332,13 @@ func testGroups(t *testing.T, a *app) {
 }
 
 var _ = http.MethodGet
+
+// digitsOnly keeps the digits of a phone number, as the card carries it.
+func digitsOnly(v string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, v)
+}
