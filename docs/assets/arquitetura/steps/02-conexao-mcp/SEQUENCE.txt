@@ -1,0 +1,38 @@
+---
+config:
+  theme: base
+  fontFamily: Arial, sans-serif
+  themeCSS: |
+    rect.actor[name="I"] { fill: #12755f !important; stroke: #12755f !important; }
+    rect.actor[name="B"] { fill: #79579a !important; stroke: #79579a !important; }
+    rect.actor[name="A"] { fill: #34548e !important; stroke: #34548e !important; }
+    text.actor, text.actor tspan { fill: white !important; font-weight: bold; }
+  themeVariables:
+    signalColor: "#32384b"
+    signalTextColor: "#242c40"
+    actorLineColor: "#a2aec1"
+    actorBkg: "#34548e"
+    actorTextColor: "#ffffff"
+    loopTextColor: "#242c40"
+    labelTextColor: "#242c40"
+    labelBoxBkgColor: "#f4f7fa"
+    labelBoxBorderColor: "#9da9ba"
+  sequence:
+    mirrorActors: false
+    actorMargin: 35
+    messageMargin: 22
+---
+sequenceDiagram
+    participant I as Cliente de IA
+    %% Cada participante entra na primeira interação do fluxo.
+    alt Cliente configurado por stdio
+    create participant B as Ponte stdio
+    I->>B: initialize por stdio
+    create participant A as Daemon local
+    B->>A: Encaminha por HTTP
+    A-->>B: Capacidades do servidor
+    B-->>I: Resposta por stdio
+    else Cliente configurado por HTTP
+    I->>A: initialize em /mcp
+    A-->>I: Capacidades do servidor
+    end
