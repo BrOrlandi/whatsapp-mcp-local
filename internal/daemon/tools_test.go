@@ -282,6 +282,7 @@ func TestNewToolsReachWacliTheRightWay(t *testing.T) {
 		{"to": testMae, "name": "Demo", "phones": []string{}},
 		{"to": testMae, "name": "Demo", "phones": []string{"Barbearia"}},
 		{"to": testMae, "name": "Demo", "phones": []string{"123"}},
+		{"to": testMae, "name": "Demo", "phones": []string{"1234567890123456"}},
 		{"to": testMae, "name": "Demo", "phones": []string{"5511912345678@s.whatsapp.net"}},
 		{"name": "Demo", "phones": []string{"5511912345678"}},
 		{"to": testMae, "name": "Demo", "phones": []string{"5511900000001", "5511900000002", "5511900000003", "5511900000004",

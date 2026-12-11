@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -68,5 +70,15 @@ func TestShaping(t *testing.T) {
 	}
 	if msgs[2].Transcript.Text != "um áu…" {
 		t.Errorf("transcript = %q", msgs[2].Transcript.Text)
+	}
+}
+
+func TestOlderWacli(t *testing.T) {
+	// What wacli 0.27.0 answers to send contact: its send has no --to.
+	if !olderWacli(errors.New("unknown flag: --to")) || !olderWacli(errors.New(`unknown command "contact" for "wacli send"`)) {
+		t.Error("an older wacli's refusal is not recognised")
+	}
+	if olderWacli(errors.New("store is locked")) || olderWacli(context.DeadlineExceeded) {
+		t.Error("other errors are not an older wacli")
 	}
 }

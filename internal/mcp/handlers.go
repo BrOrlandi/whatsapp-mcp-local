@@ -1049,8 +1049,9 @@ func (s *Server) sendContact(ctx context.Context, a arguments) map[string]any {
 	args := []string{"send", "contact", "--to", a.To, "--name", name}
 	phones := make([]string, 0, len(a.Phones))
 	for _, p := range a.Phones {
+		// wacli takes 7 to 15 digits (E.164); phoneDigits already wants 8.
 		digits := phoneDigits(strings.TrimSpace(p))
-		if digits == "" {
+		if digits == "" || len(digits) > 15 {
 			return toolError("phone %q is not a phone number with country code, such as +55 11 91234-5678", p)
 		}
 		phones = append(phones, "+"+digits)
@@ -1068,7 +1069,18 @@ func (s *Server) sendContact(ctx context.Context, a arguments) map[string]any {
 		return s.dryRun(ctx, a.To, map[string]any{"contact": contact})
 	}
 	out, err := s.delegated(ctx, args...)
+	if err != nil && olderWacli(err) {
+		// The command line may run a wacli of its own, older than 0.28.0,
+		// whose send has no contact: it refuses the flags, and sends nothing.
+		return toolError("sending a contact card needs wacli 0.28.0 or newer, and the wacli in use is older; nothing was sent (%v)", err)
+	}
 	return s.sent(ctx, out, err, webhook.Sent{Contact: contact})
+}
+
+// olderWacli reports whether wacli refused a command it does not have yet.
+func olderWacli(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "unknown flag") || strings.Contains(msg, "unknown command")
 }
 
 func (s *Server) editMessage(ctx context.Context, a arguments) map[string]any {

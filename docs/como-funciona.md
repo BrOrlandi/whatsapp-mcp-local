@@ -150,7 +150,6 @@ ao [WhatsApp MCP hospedado](https://github.com/BrOrlandi/whatsapp-mcp-server):
 
 | Diferença | Por quê |
 |---|---|
-| `send_contact` não existe | o wacli não envia cartão de contato (vCard) |
 | `sync_history` não tem `before`; ganhou `rounds` | o wacli sempre parte da mensagem mais antiga de cada conversa; `rounds` recua mais vezes na mesma chamada |
 | `download_media` devolve `path` | o arquivo já está no disco, e um cliente com acesso a arquivos lê direto dali |
 | `health` | um veredito (ok, warn ou fail) sobre o daemon, o pareamento, o sync e a chegada de mensagens; o mesmo relatório responde em `GET /health`, com 503 quando algo falha |
