@@ -27,3 +27,11 @@ func openLog(dir string) (*slog.Logger, *os.File, error) {
 	}
 	return slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo})), f, nil
 }
+
+// useAsDefault makes logger the process's default, for slog and for the
+// standard log package, so what the packages log without being handed a
+// logger (the transcription, for one) reaches whatsapp-mcp.log too: the
+// desktop app has no terminal, and its stderr is seen by no one.
+func useAsDefault(logger *slog.Logger) {
+	slog.SetDefault(logger)
+}

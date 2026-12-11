@@ -85,6 +85,7 @@ func newApp(hidden bool) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	useAsDefault(logger)
 	mcp.Version = version
 	a := &App{logger: logger, logFile: logFile, logPath: logFile.Name(), logDir: logDir, dataDir: dataDir, hidden: hidden}
 	a.handler.logger = logger

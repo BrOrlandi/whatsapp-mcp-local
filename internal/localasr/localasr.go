@@ -251,6 +251,8 @@ func (e *Engine) UpgradeIfOutdated() bool {
 		err := e.installPrograms(context.Background())
 		if err != nil {
 			log.Printf("transcription: replacing the programs failed: %v", err)
+		} else {
+			log.Printf("transcription: the programs were replaced (%s engine)", sidecar.InstalledAccel(e.data))
 		}
 		e.setInstall(func(i *Install) {
 			if err != nil {
