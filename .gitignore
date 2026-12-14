@@ -4,8 +4,8 @@ dist/
 .vercel
 .env*
 /video/
-# The paid part, laid over the tree from the private repository
-# (docs/plano-multiplas-contas.md).
+# The paid part, laid over the tree from the private repository at release
+# time (scripts/release.sh, PRO_DIR).
 internal/pro/
 cmd/*/zz_pro.go
 

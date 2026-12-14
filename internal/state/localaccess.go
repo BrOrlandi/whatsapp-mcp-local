@@ -9,7 +9,7 @@ import (
 
 // What 1.10 adds to give each AI tool its own access, on this computer and
 // on the server, and to list the connections by access rather than by the
-// name a tool gives itself (docs/plano-permissoes-local.md). Everything here
+// name a tool gives itself. Everything here
 // lives in new tables, or in settings: the tables 1.9 reads keep their shape,
 // so a 1.9 that opens this database again finds what it knows.
 

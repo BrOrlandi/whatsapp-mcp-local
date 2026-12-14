@@ -140,8 +140,7 @@ type setup struct {
 // key or a login of the server, or a tool's own key on this computer, is a
 // row of its own, with what it may do and which tools used it; a tool that
 // comes without a credential of its own (every tool connected before 1.10)
-// is a row by its name, below them (docs/plano-permissoes-local.md,
-// section 3).
+// is a row by its name, below them.
 type Connection struct {
 	// Key is the connect flow's key of the tool, when the row is one it
 	// knows ("claude-code"), or "client:<name>" for any other tool.

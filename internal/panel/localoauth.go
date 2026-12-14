@@ -22,9 +22,9 @@ import (
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/state"
 )
 
-// "Pedir permissão para novas ferramentas" (docs/plano-permissoes-local.md,
-// section 1): with it on, a tool on this computer without a key of its own
-// gets a 401 that points at a sign-in, and a tool that signs in with OAuth
+// "Pedir permissão para novas ferramentas": with it on, a tool on this
+// computer without a key of its own gets a 401 that points at a sign-in, and
+// a tool that signs in with OAuth
 // (Claude Code, Codex) opens this page in the browser, where the person
 // allows it, choosing Completo or Só leitura. No password: whoever is at the
 // computer is its owner. What the tool gets is a local key, the same as one

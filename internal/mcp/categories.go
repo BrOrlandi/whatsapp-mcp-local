@@ -7,9 +7,9 @@ import (
 )
 
 // Every tool belongs to one category, by what it touches. The categories are
-// what the security settings planned in docs/plano-seguranca.md will switch on
-// and off; today they set the MCP annotations clients use to tell a read from
-// an action.
+// what a connection's access switches on and off ("Só leitura" keeps only
+// the read one), and they set the MCP annotations clients use to tell a read
+// from an action.
 const (
 	CategoryRead     = caller.ReadCategory // reads; changes nothing anyone can see
 	CategoryLocal    = "local"             // changes only this computer's own records

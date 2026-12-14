@@ -13,10 +13,10 @@ import (
 	"testing"
 )
 
-// testLocalAccess covers 1.10's own access for a tool on this computer
-// (docs/plano-permissoes-local.md): a tool that came without a key shows in
-// Suas conexões; "Dar uma chave própria" makes it a "Só leitura" key, which
-// sees fewer tools and is refused a send; "Completo" in Gerenciar lets the
+// testLocalAccess covers 1.10's own access for a tool on this computer:
+// a tool that came without a key shows in Suas conexões; "Dar uma chave
+// própria" makes it a "Só leitura" key, which sees fewer tools and is
+// refused a send; "Completo" in Gerenciar lets the
 // same key send (a dry run) without reconnecting; cutting it is refused at
 // once. Nothing reaches WhatsApp: the sends are dry runs.
 func testLocalAccess(t *testing.T, a *app) {

@@ -8,7 +8,7 @@
 // A key is valid on the local listener only, never on the public address;
 // it does not expire unused, since a tool may only be restarted days later.
 // A tool without a key keeps today's rule: full access, past the optional
-// token (docs/plano-permissoes-local.md, section 2).
+// token.
 package localkey
 
 import (

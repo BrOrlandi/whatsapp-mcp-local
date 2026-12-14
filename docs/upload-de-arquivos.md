@@ -116,7 +116,7 @@ comando que sobe o arquivo.
 | Ler o arquivo de volta, ou de um caminho qualquer do servidor | Nada serve os arquivos; quem é de fora continua sem poder dar um caminho do servidor; as respostas trocam a pasta `uploads/` por um nome curto |
 | Encher o disco | Os limites acima; o espaço de cada upload é reservado antes de ele chegar, então uploads ao mesmo tempo não passam de 1 GiB somados; um arquivo interrompido é apagado na hora |
 | Envio em dobro (tentativa automática, corrida) | Nada reenvia sozinho; envio incerto é marcado como tal; um envio por vez por arquivo |
-| A ponte manda para o servidor um arquivo do computador que a IA nomeou (uma instrução escondida numa mensagem pode pedir um arquivo sensível) | É o mesmo risco que o app já tem no próprio computador, onde o `send_media_message` lê qualquer caminho ([plano-seguranca.md](plano-seguranca.md#arquivos-que-podem-ser-enviados)): a ponte só sobe arquivos comuns, até 100 MiB, só para o servidor configurado nela, e o arquivo só sai para o WhatsApp no envio. Uma lista de pastas permitidas, para os dois casos, está em aberto nesse plano |
+| A ponte manda para o servidor um arquivo do computador que a IA nomeou (uma instrução escondida numa mensagem pode pedir um arquivo sensível) | É o mesmo risco que o app já tem no próprio computador, onde o `send_media_message` lê qualquer caminho: a ponte só sobe arquivos comuns, até 100 MiB, só para o servidor configurado nela, e o arquivo só sai para o WhatsApp no envio. Uma lista de pastas permitidas, para os dois casos, ainda não existe |
 | Segredos e conteúdo no log | O log de diagnóstico guarda só tamanho e tipo; o `url` das chamadas fica de fora; o endereço de uso único aparece como `/mcp/files/…` |
 
 Permissões: a pasta de cada arquivo é `0700` e o arquivo, `0600`, do usuário do
@@ -147,7 +147,7 @@ servidor continuam como antes.
 
 A PR #8 (`BrOrlandi/cli-headless`, o app do Mac como controle de um servidor,
 por um canal Noise próprio) foi substituída pelo modo servidor da 1.9 (veja
-[plano-servidor.md](plano-servidor.md)), e esse caminho não volta. O upload
+[servidor.md](servidor.md)), e esse caminho não volta. O upload
 usa só o transporte do modo servidor que já existe (o endereço público, as
 chaves e o OAuth) e não depende dela nem a enfraquece. No desenho da PR #8, o
 app do Mac servia o MCP no próprio computador, então um caminho local já
