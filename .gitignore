@@ -11,3 +11,7 @@ cmd/*/zz_pro.go
 
 # A binary that `go build ./cmd/app` leaves at the root.
 /app
+
+# Local/private docs and notes (never publish to GitHub).
+.private/
+CLAUDE.local.md
