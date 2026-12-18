@@ -27,6 +27,7 @@ func TestApp(t *testing.T) {
 	t.Run("transcription", func(t *testing.T) { testTranscription(t, newApp(t, e)) })
 	t.Run("local_state_tools", func(t *testing.T) { testLocalState(t, newApp(t, e)) })
 	t.Run("groups", func(t *testing.T) { testGroups(t, newApp(t, e)) })
+	t.Run("labels", func(t *testing.T) { testLabels(t, newApp(t, e)) })
 	t.Run("media_api", func(t *testing.T) { testMediaAPI(t, newApp(t, e)) })
 	t.Run("local_access", func(t *testing.T) { testLocalAccess(t, newApp(t, e)) })
 	t.Run("bridge", func(t *testing.T) { testBridge(t, e) })
@@ -113,6 +114,7 @@ var expectedTools = []string{
 	"send_typing", "get_message_context", "message_stats", "export_messages", "list_unread", "list_unanswered",
 	"list_mentions", "mark_handled", "snooze_chat", "manage_group_participants", "update_group",
 	"get_group_invite_link", "leave_group", "media_stats", "purge_media",
+	"list_labels", "label_chat", "manage_label",
 }
 
 func testProtocol(t *testing.T, a *app) {
@@ -224,6 +226,36 @@ func testReadTools(t *testing.T, a *app) {
 	}
 	if v, isErr := a.tryCall("get_profile_picture", obj{"to": phone}); isErr && !strings.Contains(strings.ToLower(clipAny(v)), "no profile picture") {
 		t.Errorf("get_profile_picture = %s", clipAny(v))
+	}
+}
+
+// testLabels checks the label tools without changing the account: it reads,
+// asks for a delete preview and sends writes refused before anything reaches
+// WhatsApp. With a wacli older than labels, the tools say so.
+func testLabels(t *testing.T, a *app) {
+	v, isErr := a.tryCall("list_labels", nil)
+	if isErr {
+		if !strings.Contains(clipAny(v), "later version of the app") {
+			t.Errorf("list_labels = %s", clipAny(v))
+		}
+		return
+	}
+	if get(v, "count") == nil {
+		t.Errorf("list_labels = %s", clipAny(v))
+	}
+	if r, isErr := a.tryCall("manage_label", obj{"action": "create", "name": "integration"}); !isErr || !strings.Contains(clipAny(r), "created on the phone") {
+		t.Errorf("manage_label create = %s", clipAny(r))
+	}
+	if r, isErr := a.tryCall("label_chat", obj{"chat_jid": "0@s.whatsapp.net", "label": "no label has this name 7f3a", "action": "add"}); !isErr {
+		t.Errorf("label_chat with an unknown label = %s", clipAny(r))
+	}
+	for _, l := range list(v, "labels") {
+		if typ := str(l, "type"); typ == "CUSTOM" || typ == "PREDEFINED" {
+			if p := a.call("manage_label", obj{"action": "delete", "label": str(l, "id")}); get(p, "preview") != true {
+				t.Errorf("manage_label delete without confirm = %s", clipAny(p))
+			}
+			break
+		}
 	}
 }
 

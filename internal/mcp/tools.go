@@ -273,6 +273,34 @@ func definitions() []any {
 			}, "required": []string{"chat_jid", "action"}},
 		},
 		map[string]any{
+			"name":        "list_labels",
+			"description": "List the WhatsApp Business labels of this account (etiquetas), with their ids and type. With label, the chats that carry it; with chat_jid, the labels on that chat. Labels are what this computer saw sync, so one changed on the phone while it was off may be missing.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
+				"label":    stringSchema("Optional label id or name: list the chats that carry it."),
+				"chat_jid": stringSchema("Optional JID of a conversation: list the labels on it."),
+			}},
+		},
+		map[string]any{
+			"name":        "label_chat",
+			"description": "Add a WhatsApp Business label to a conversation, or remove it, as tagging a chat on the phone does. Only this account's devices see labels: nothing is sent and the other side sees nothing. remove undoes add.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
+				"chat_jid": stringSchema("JID of the conversation, as returned by list_chats."),
+				"label":    stringSchema("Label id, or its exact name (case does not matter), as list_labels shows."),
+				"action":   map[string]any{"type": "string", "enum": []string{"add", "remove"}},
+			}, "required": []string{"chat_jid", "label", "action"}},
+		},
+		map[string]any{
+			"name":        "manage_label",
+			"description": "Rename, recolor or delete a WhatsApp Business label on this account; the change reaches the phone and its other devices. Only when the user asks. delete needs confirm true and takes the label off every chat; without confirm it returns a preview. New labels are created on the phone, and show up here after they sync.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
+				"action":  map[string]any{"type": "string", "enum": []string{"edit", "delete"}},
+				"label":   stringSchema("Id of the label to edit or delete, as list_labels shows."),
+				"name":    stringSchema("The new name, when editing."),
+				"color":   map[string]any{"type": "integer", "minimum": 0, "maximum": 19, "description": "Color, 0 to 19, as the WhatsApp apps number their colors."},
+				"confirm": boolSchema("Required to delete."),
+			}, "required": []string{"action"}},
+		},
+		map[string]any{
 			"name":        "forward_message",
 			"description": "Forward a message to another chat, the way the phone does: it arrives marked as forwarded, media included, without downloading anything. Only when the user asks; dry_run shows what would go where. Briefly pauses sync.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
