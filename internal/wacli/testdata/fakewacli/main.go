@@ -107,6 +107,12 @@ func main() {
 		}
 		record("delegated")
 		reply(map[string]any{"sent": true, "id": "ABC"})
+	case "send contact":
+		if locked() && !delegateUp() {
+			fail("store is locked")
+		}
+		record("delegated")
+		reply(map[string]any{"sent": true, "to": "5511900000001@s.whatsapp.net", "id": "CARD"})
 	default:
 		fail("unknown")
 	}

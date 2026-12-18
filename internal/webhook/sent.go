@@ -21,6 +21,7 @@ type Sent struct {
 	Media      *Media
 	Location   map[string]any
 	Poll       map[string]any
+	Contact    map[string]any
 }
 
 // canonical is the part of the index that names a person by one JID.
@@ -45,6 +46,9 @@ func (r *Relay) Sent(ctx context.Context, s Sent) {
 	}
 	if s.Poll != nil {
 		m.Poll = s.Poll
+	}
+	if s.Contact != nil {
+		m.Contact = s.Contact
 	}
 	if s.Media != nil && s.Media.Caption != "" {
 		m.Text = s.Media.Caption

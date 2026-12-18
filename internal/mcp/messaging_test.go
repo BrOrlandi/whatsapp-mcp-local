@@ -1,11 +1,15 @@
 package mcp
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/index"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/state"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/wacli"
 )
 
 func TestPhoneDigits(t *testing.T) {
@@ -68,5 +72,21 @@ func TestShaping(t *testing.T) {
 	}
 	if msgs[2].Transcript.Text != "um áu…" {
 		t.Errorf("transcript = %q", msgs[2].Transcript.Text)
+	}
+}
+
+func TestOlderWacli(t *testing.T) {
+	// What wacli 0.27.0 answers to send contact: its send has no --to.
+	if !olderWacli(&wacli.Error{Message: "unknown flag: --to"}) ||
+		!olderWacli(&wacli.Error{Message: `unknown command "contact" for "wacli send"`}) {
+		t.Error("an older wacli's refusal is not recognised")
+	}
+	if olderWacli(&wacli.Error{Message: "store is locked"}) || olderWacli(context.DeadlineExceeded) {
+		t.Error("other errors are not an older wacli")
+	}
+	// A send that timed out may have gone out, whatever its arguments say.
+	timedOut := fmt.Errorf("wacli send contact --to 5511912345678 --name unknown command did not finish in time: %w", context.DeadlineExceeded)
+	if olderWacli(timedOut) || olderWacli(errors.New("unknown flag: --to")) {
+		t.Error("only wacli's own refusal is an older wacli")
 	}
 }
