@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"math"
 	"os"
 	"strings"
+
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/wacli"
 )
 
 // opusRate is what an Ogg Opus position counts in, whatever the audio's own rate.
@@ -135,12 +138,14 @@ func opusSamples(packet []byte) int64 {
 // refusesSeconds reports whether a send failed only because the wacli it
 // reached is older than 0.28 and takes no length: the program itself, which an
 // installation by the command line may have kept, or a sync left running
-// from before an update. Both refuse before anything is sent.
+// from before an update. Both refuse before anything is sent. Only wacli's own
+// words count: a send cut by the time limit may have gone out, and its error
+// repeats the arguments, whose caption could say the same.
 func refusesSeconds(err error) bool {
-	if err == nil {
+	var e *wacli.Error
+	if !errors.As(err, &e) {
 		return false
 	}
-	msg := err.Error()
-	return strings.Contains(msg, "unknown flag: --seconds") ||
-		strings.Contains(msg, "unsupported send kind") && strings.Contains(msg, "voice_metadata")
+	return strings.Contains(e.Message, "unknown flag: --seconds") ||
+		strings.Contains(e.Message, "unsupported send kind") && strings.Contains(e.Message, "voice_metadata")
 }

@@ -2,11 +2,14 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
-	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/wacli"
 )
 
 // oggPage is one page holding whole packets, each shorter than 255 bytes.
@@ -33,6 +36,9 @@ func TestOggOpusSeconds(t *testing.T) {
 		second[i] = []byte("\x48audio")
 	}
 	page := func(position int64) []byte { return oggPage(7, position, second...) }
+	// The last page ends the stream before its samples do (RFC 7845, 4.4).
+	trimmed := page(24000)
+	trimmed[5] = 4
 	// Audio whose bytes read as a page of this very stream, much later.
 	fake := append([]byte("\x48"), oggPage(7, 480312, []byte("x"))...)
 	// A packet over two pages: the first one ends none.
@@ -47,7 +53,7 @@ func TestOggOpusSeconds(t *testing.T) {
 		"rounded up":            {file(page(48000), page(872676)), 19},
 		"exact, less pre-skip":  {file(page(48000), page(2*48000+preSkip)), 2},
 		"shorter than a second": {file(oggPage(7, 4800, second[:5]...)), 1},
-		"end trimmed":           {file(page(24000)), 1},
+		"end trimmed":           {file(trimmed), 1},
 		"no packet ends last":   {file(page(48000), page(3*48000+preSkip), page(-1)), 3},
 		"no packet ends first":  {file(begun, oggPage(7, 960, []byte("rest")), page(3*48000+preSkip)), 3},
 		"another stream last":   {file(page(48000), page(3*48000+preSkip), oggPage(8, 9*48000, []byte("x"))), 3},
@@ -83,11 +89,15 @@ func TestRefusesSeconds(t *testing.T) {
 		`unknown flag: --ptt`:                                             false,
 		`send timed out after 45s`:                                        false,
 	} {
-		if got := refusesSeconds(errors.New(msg)); got != want {
+		if got := refusesSeconds(&wacli.Error{Message: msg}); got != want {
 			t.Errorf("%s: got %v", msg, got)
 		}
 	}
 	if refusesSeconds(nil) {
 		t.Error("no error is not a refusal")
+	}
+	// It may have gone out, whatever its caption says.
+	if refusesSeconds(fmt.Errorf("wacli send file --caption unknown flag: --seconds did not finish in time: %w", context.DeadlineExceeded)) {
+		t.Error("a send cut by the time limit is not a refusal")
 	}
 }
