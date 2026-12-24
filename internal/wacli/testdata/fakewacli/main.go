@@ -12,7 +12,8 @@
 // runs, LEAVE_JOURNAL makes auth leave one after the link. PHONE is the
 // number auth status reports; PAIR_AS makes auth link that number.
 // SEND_UNREADABLE makes send file answer half a reply, as a send that may
-// have gone out without its confirmation.
+// have gone out without its confirmation. NO_SECONDS makes send file refuse
+// --seconds, as wacli did before 0.28.
 package main
 
 import (
@@ -50,6 +51,11 @@ func main() {
 	case "sync --help":
 		fmt.Println("Flags:\n      --webhook string\n      --webhook-events string")
 	case "chats mark-read", "chats mark-unread", "chats pin", "presence typing", "presence paused", "send file", "send sticker", "send react":
+		if args[1] == "file" && exists("NO_SECONDS") && strings.Contains(strings.Join(args, " "), " --seconds ") {
+			// wacli reports a flag it does not know on stderr.
+			fmt.Fprintln(os.Stderr, `{"success":false,"data":null,"error":"unknown flag: --seconds"}`)
+			os.Exit(1)
+		}
 		// What a running sync accepts over its socket, like send text.
 		if locked() && !delegateUp() {
 			fail("store is locked")

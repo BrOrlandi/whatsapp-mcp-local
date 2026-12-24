@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -840,15 +841,14 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 		sentOK = err == nil
 		return s.sent(ctx, out, err, webhook.Sent{ReplyTo: strings.TrimSpace(a.ReplyTo), Media: sentMedia(as, path, "", "")})
 	}
+	var seconds int64
 	args := []string{"send", "file", "--to", a.To, "--file", path, "--as", as}
 	if a.VoiceNote {
 		if !isOggOpus(path) {
 			return toolError("a voice note must be an OGG/Opus audio, and %s is not one", a.URL)
 		}
 		args = append(args, "--ptt")
-		if seconds := oggOpusSeconds(path); seconds > 0 {
-			args = append(args, "--seconds", strconv.FormatInt(seconds, 10))
-		}
+		seconds = oggOpusSeconds(path)
 	}
 	if a.Caption != "" {
 		args = append(args, "--caption", a.Caption)
@@ -863,7 +863,15 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 	if reply != nil {
 		args = append(args, reply.args...)
 	}
-	out, err := s.delegated(ctx, args...)
+	timed := args
+	if seconds > 0 {
+		timed = append(slices.Clone(args), "--seconds", strconv.FormatInt(seconds, 10))
+	}
+	out, err := s.delegated(ctx, timed...)
+	if seconds > 0 && refusesSeconds(err) {
+		// Better a voice note showing 0:00 than none.
+		out, err = s.delegated(ctx, args...)
+	}
 	sentOK = err == nil
 	return s.sent(ctx, out, err, webhook.Sent{ReplyTo: strings.TrimSpace(a.ReplyTo), Media: sentMedia(as, path, a.Filename, a.Caption)})
 }
