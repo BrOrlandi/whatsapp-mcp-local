@@ -228,6 +228,17 @@ func TestNewToolsReachWacliTheRightWay(t *testing.T) {
 	if log := argsLog(); !strings.Contains(log, "send file --to "+testMae+" --file "+ogg+" --as audio --ptt") {
 		t.Errorf("voice note not sent as one:\n%s", log)
 	}
+	// Its length goes along, read from the file: without it, and with no
+	// ffprobe on the computer, WhatsApp shows the voice note as 0:00.
+	timed := filepath.Join(root, "voz-3s.ogg")
+	_ = os.WriteFile(timed, []byte("OggS\x00\x02"+strings.Repeat("\x00", 20)+"\x01\x13OpusHead\x01\x01\x00\x00\x80\xbb\x00\x00\x00\x00\x00"+
+		"OggS\x00\x04\x80\x32\x02"+strings.Repeat("\x00", 17)+"\x01\x01x"), 0o600)
+	if res, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "audio", "url": timed, "voice_note": true}); isErr {
+		t.Fatalf("voice note with a length: %v", res)
+	}
+	if log := argsLog(); !strings.Contains(log, "--file "+timed+" --as audio --ptt --seconds 3") {
+		t.Errorf("voice note sent without its length:\n%s", log)
+	}
 	if _, isErr := callTool(t, port, "send_media_message", map[string]any{"to": testMae, "type": "audio", "url": notWebP, "voice_note": true}); !isErr {
 		t.Error("a voice note that is not OGG should be refused")
 	}

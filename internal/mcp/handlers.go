@@ -846,6 +846,9 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 			return toolError("a voice note must be an OGG/Opus audio, and %s is not one", a.URL)
 		}
 		args = append(args, "--ptt")
+		if seconds := oggOpusSeconds(path); seconds > 0 {
+			args = append(args, "--seconds", strconv.FormatInt(seconds, 10))
+		}
 	}
 	if a.Caption != "" {
 		args = append(args, "--caption", a.Caption)
