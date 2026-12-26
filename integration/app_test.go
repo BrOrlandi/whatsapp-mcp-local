@@ -24,6 +24,7 @@ func TestApp(t *testing.T) {
 	t.Run("read_tools", func(t *testing.T) { testReadTools(t, newApp(t, e)) })
 	t.Run("webhooks_api", func(t *testing.T) { testWebhooksAPI(t, newApp(t, e), hooks) })
 	t.Run("messaging", func(t *testing.T) { testMessaging(t, newApp(t, e), hooks) })
+	t.Run("sync_stays_up", func(t *testing.T) { testSyncStaysUp(t, newApp(t, e), hooks) })
 	t.Run("transcription", func(t *testing.T) { testTranscription(t, newApp(t, e)) })
 	t.Run("local_state_tools", func(t *testing.T) { testLocalState(t, newApp(t, e)) })
 	t.Run("groups", func(t *testing.T) { testGroups(t, newApp(t, e)) })
