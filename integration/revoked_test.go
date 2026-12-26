@@ -62,7 +62,7 @@ func TestPairAfterRevokedSession(t *testing.T) {
 
 	backup := `"$HOME/.config/whatsapp-mcp-teste/live-session-backup"`
 	stop := `pkill -TERM -x "WhatsApp MCP"; for i in $(seq 1 20); do pgrep -x "WhatsApp MCP" >/dev/null || break; sleep 1; done
-for i in $(seq 1 20); do pgrep -f "WhatsApp MCP.app/.*/wacli" >/dev/null || break; sleep 1; done
+for i in $(seq 1 20); do pgrep -f "^/Applications/WhatsApp MCP.app/.*/wacli" >/dev/null || break; sleep 1; done
 pgrep -x "WhatsApp MCP" >/dev/null && { echo "the app did not stop"; exit 1; }
 cd ` + storeDir + `
 `

@@ -18,7 +18,7 @@ import (
 // syncPID is the process of the app's own wacli sync on the test Mac.
 func syncPID(t *testing.T, e env) string {
 	t.Helper()
-	out, _ := remote(t, e, `pgrep -f "WhatsApp MCP.app/.*/wacli.* sync"`, nil)
+	out, _ := remote(t, e, `pgrep -f "^/Applications/WhatsApp MCP.app/.*/wacli.* sync"`, nil)
 	pid := strings.TrimSpace(out)
 	if _, err := strconv.Atoi(pid); err != nil {
 		t.Fatalf("want one wacli sync on the test Mac, got %q", pid)

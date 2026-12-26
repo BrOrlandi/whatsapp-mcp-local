@@ -83,8 +83,10 @@ open -a "` + appPath + `"`
 	// One sync left running: the old one went with the old app. The tools
 	// start short-lived ones too, so allow them a moment to end. Only the
 	// app's own wacli counts: unit tests run on this Mac too, with a fake one.
+	// The pattern is anchored, or it finds the ssh that carries it when the
+	// suite runs on the test Mac itself.
 	eventually(t, 30*time.Second, "a single wacli sync after the restart", func() bool {
-		out, _ := remote(t, a.e, `pgrep -f "WhatsApp MCP.app/.*/wacli.* sync" | wc -l`, nil)
+		out, _ := remote(t, a.e, `pgrep -f "^/Applications/WhatsApp MCP.app/.*/wacli.* sync" | wc -l`, nil)
 		return strings.TrimSpace(out) == "1"
 	})
 }

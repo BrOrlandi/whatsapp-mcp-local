@@ -86,6 +86,8 @@ log fica em `build/integration/`. Tudo verde é condição para publicar.
    reiniciar o sync menos vezes do que as operações, pela contagem do dia no
    log de diagnóstico. Uma mensagem escrita por outra conta não é testada aqui:
    a suíte só tem uma.
+   A mensagem apagada só para a conta de teste fica no celular do outro lado: o
+   wacli não apaga para todos o que já foi apagado só para mim.
 7. **Transcrição:** os áudios de `integration/testdata/audio/` (feitos com a
    ElevenLabs por `scripts/integration-audio.py`, e
    guardados no repositório) vão como áudio para `WMCP_TO` e são transcritos no
