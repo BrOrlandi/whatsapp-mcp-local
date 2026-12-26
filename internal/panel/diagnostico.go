@@ -147,6 +147,13 @@ func (p *Panel) diagnosticReport(ctx context.Context, hours int, now time.Time) 
 		}
 	}
 
+	if totals := l.DailyTotals(since); len(totals) > 0 {
+		b.WriteString("\n== Per day ==\n")
+		for _, line := range totals {
+			b.WriteString(line + "\n")
+		}
+	}
+
 	b.WriteString("\n== Diagnostics ==\n")
 	if l == nil {
 		b.WriteString("(the diagnostic log is off)\n")

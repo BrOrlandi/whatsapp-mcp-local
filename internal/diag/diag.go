@@ -59,6 +59,7 @@ type Log struct {
 	// together every few minutes.
 	counts    map[string]int
 	countFrom time.Time
+	days      map[string]map[string]int // each day's totals, by name
 	stop      chan struct{}
 }
 
@@ -78,6 +79,7 @@ func open(dir, keyDir string, now func() time.Time) (*Log, error) {
 	home, _ := os.UserHomeDir()
 	l := &Log{dir: dir, anon: NewAnonymizer(key, home), now: now, counts: map[string]int{}, stop: make(chan struct{})}
 	l.countFrom = l.now()
+	l.days = readTotals(l.totalsPath())
 	l.prune(l.now())
 	go l.flushLoop()
 	return l, nil
