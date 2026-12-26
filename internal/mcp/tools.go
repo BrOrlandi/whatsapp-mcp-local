@@ -119,7 +119,7 @@ func definitions() []any {
 		},
 		map[string]any{
 			"name":        "get_group",
-			"description": "Read one group with its participants. Use search to find a person within a large group. live true fetches it from WhatsApp first instead of reading the last snapshot; that briefly pauses sync.",
+			"description": "Read one group with its participants. Use search to find a person within a large group. live true fetches it from WhatsApp first instead of reading the last snapshot.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"group_jid": stringSchema("JID of the group, ending in @g.us."),
 				"search":    stringSchema("Optional participant name or number fragment."),
@@ -184,7 +184,7 @@ func definitions() []any {
 		},
 		map[string]any{
 			"name":        "sync_history",
-			"description": "Ask the phone for messages older than the index holds. WhatsApp only ever answers with the messages immediately before the oldest one this machine knows in a conversation, so each request extends one conversation backwards, and the phone must be online. With chat_jid it extends that conversation; without it, the most recently active conversations. Returns immediately and runs in the background, pausing sync for each conversation while it asks; whatsapp_status reports progress, and reading again afterwards shows what arrived.",
+			"description": "Ask the phone for messages older than the index holds. WhatsApp only ever answers with the messages immediately before the oldest one this machine knows in a conversation, so each request extends one conversation backwards, and the phone must be online. With chat_jid it extends that conversation; without it, the most recently active conversations. Returns immediately and runs in the background, pausing sync while it asks, with several conversations in one pause; whatsapp_status reports progress, and reading again afterwards shows what arrived.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"chat_jid": stringSchema("Optional conversation to extend."),
 				"count":    map[string]any{"type": "integer", "minimum": 1, "maximum": 500, "description": "How many older messages to request per round. Defaults to 50."},
@@ -194,7 +194,7 @@ func definitions() []any {
 		},
 		map[string]any{
 			"name":        "delete_message",
-			"description": "Delete a message. By default it is revoked for everyone, so it shows as deleted for the recipient too; only the account's own messages can be revoked. With for_me it is removed from this account's devices only, which works on any message and leaves the other side's copy. The call is deliberately two-step: without confirm it acts as a preview, returning the conversation, the timestamp and the text so a human can check the target. Call it again with confirm true to actually delete. This cannot be undone. Briefly pauses sync.",
+			"description": "Delete a message. By default it is revoked for everyone, so it shows as deleted for the recipient too; only the account's own messages can be revoked. With for_me it is removed from this account's devices only, which works on any message and leaves the other side's copy. The call is deliberately two-step: without confirm it acts as a preview, returning the conversation, the timestamp and the text so a human can check the target. Call it again with confirm true to actually delete. This cannot be undone.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"message_id": stringSchema("Message id, as returned by the reading tools."),
 				"chat_jid":   stringSchema("Optional conversation of the message."),
@@ -222,14 +222,14 @@ func definitions() []any {
 		},
 		map[string]any{
 			"name":        "check_numbers",
-			"description": "Check which phone numbers have a WhatsApp account, and return the JID to address each one by. Worth calling before sending to a number that was typed rather than read from a conversation. Briefly pauses sync.",
+			"description": "Check which phone numbers have a WhatsApp account, and return the JID to address each one by. Worth calling before sending to a number that was typed rather than read from a conversation.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"numbers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Phone numbers with country code."},
 			}, "required": []string{"numbers"}},
 		},
 		map[string]any{
 			"name":        "get_profile_picture",
-			"description": "Return the URL of a contact's or group's profile picture. WhatsApp serves it from its own CDN on a short-lived link, so fetch it rather than storing the URL. Briefly pauses sync.",
+			"description": "Return the URL of a contact's or group's profile picture. WhatsApp serves it from its own CDN on a short-lived link, so fetch it rather than storing the URL.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"to":   stringSchema("JID or phone number with country code."),
 				"full": map[string]any{"type": "boolean", "description": "Full resolution instead of the thumbnail."},
@@ -405,7 +405,7 @@ func definitions() []any {
 		},
 		map[string]any{
 			"name":        "get_group_invite_link",
-			"description": "Return a group's invite link. reset makes a new one, and the old link stops working for everyone who has it, so it is two-step: without confirm it only says so. Briefly pauses sync.",
+			"description": "Return a group's invite link. reset makes a new one, and the old link stops working for everyone who has it, so it is two-step: without confirm it only says so.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"group_jid": stringSchema("JID of the group, ending in @g.us."),
 				"reset":     boolSchema("Revoke the current link and make a new one."),

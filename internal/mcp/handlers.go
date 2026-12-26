@@ -19,6 +19,7 @@ import (
 
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/index"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/state"
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/wacli"
 	"github.com/BrOrlandi/whatsapp-mcp-local/internal/webhook"
 )
 
@@ -560,13 +561,8 @@ func (s *Server) getGroup(ctx context.Context, a arguments) map[string]any {
 		if fail := s.liveAllowed(ctx, 1); fail != nil {
 			return fail
 		}
-		ctx, cancel := context.WithTimeout(ctx, liveTimeout)
-		err := s.supervisor.Exclusive(ctx, "group info", func(ctx context.Context) error {
-			_, err := s.cli.Run(ctx, "groups", "info", "--jid", jid)
-			return err
-		})
-		cancel()
-		if err != nil {
+		var out any
+		if err := s.relayed(ctx, "group info", &out, "groups", "info", "--jid", jid); err != nil {
 			return toolError("could not refresh the group from WhatsApp: %v", err)
 		}
 	}
@@ -615,6 +611,20 @@ func (s *Server) exclusive(ctx context.Context, reason string, v any, args ...st
 	})
 }
 
+// relayed runs a lookup or a change through the running sync, on its own
+// connection. Only a wacli whose sync does not take that command, which then
+// finds the store locked, makes it stop sync: a lost answer never runs the
+// command again.
+func (s *Server) relayed(ctx context.Context, reason string, v any, args ...string) error {
+	dctx, cancel := context.WithTimeout(ctx, liveTimeout)
+	err := s.supervisor.Delegated(dctx, func(ctx context.Context) error { return s.cli.Decode(ctx, v, args...) })
+	cancel()
+	if wacli.IsLockError(err) {
+		return s.exclusive(ctx, reason, v, args...)
+	}
+	return err
+}
+
 // SetOnSent sets who hears the messages the tools send (the webhooks).
 func (s *Server) SetOnSent(f func(context.Context, webhook.Sent)) {
 	s.sentMu.Lock()
@@ -650,6 +660,17 @@ const (
 	uncertainSendNext = "do not send it again right away: the message may have reached WhatsApp without the confirmation coming back. Check with get_chat_messages whether it is in the conversation, and send again only if it is not"
 	uncertainEditNext = "do not edit it again right away: the edit may have reached WhatsApp without the confirmation coming back. Read the message with get_message_context and compare its text with the edit, and edit again only if it still has the old text"
 )
+
+const (
+	uncertainDeleteNext = "do not delete it again right away: the message may already be deleted without the confirmation coming back. Read the conversation with get_chat_messages, or look at it on the phone, and delete it again only if the message is still there"
+	uncertainLinkNext   = "do not reset it again right away: the link may already have changed without the confirmation coming back. Call get_group_invite_link without reset to see the current link, and reset it again only if it is still the old one"
+)
+
+// uncertainResult answers an action WhatsApp may or may not have done: field
+// says which one, next how to find out.
+func uncertainResult(field string, err error, next string) map[string]any {
+	return textResult(map[string]any{field: "uncertain", "error": err.Error(), "next": next}, true)
+}
 
 func sendResult(out map[string]any, err error) map[string]any {
 	return sendResultNext(out, err, uncertainSendNext)
@@ -1103,7 +1124,9 @@ func (s *Server) deleteMessage(ctx context.Context, a arguments) map[string]any 
 				"next": "call delete_message again with for_me and confirm true to remove it from this account's devices; the other side keeps it, and this cannot be undone"}, false)
 		}
 		var out map[string]any
-		if err := s.exclusive(ctx, "delete message for me", &out, "messages", "delete", "--chat", m.ChatJID, "--id", m.ID, "--for-me"); err != nil {
+		if err := s.relayed(ctx, "delete message for me", &out, "messages", "delete", "--chat", m.ChatJID, "--id", m.ID, "--for-me"); wacli.OutcomeUnknown(err) {
+			return uncertainResult("deleted", err, uncertainDeleteNext)
+		} else if err != nil {
 			return toolError("%v", err)
 		}
 		return textResult(map[string]any{"deleted": true, "for_me": true, "message_id": m.ID, "chat_jid": m.ChatJID}, false)
@@ -1116,7 +1139,9 @@ func (s *Server) deleteMessage(ctx context.Context, a arguments) map[string]any 
 			"next": "call delete_message again with confirm true to revoke it for everyone; this cannot be undone"}, false)
 	}
 	var out map[string]any
-	if err := s.exclusive(ctx, "revoke message", &out, "messages", "revoke", "--chat", m.ChatJID, "--id", m.ID); err != nil {
+	if err := s.relayed(ctx, "revoke message", &out, "messages", "revoke", "--chat", m.ChatJID, "--id", m.ID); wacli.OutcomeUnknown(err) {
+		return uncertainResult("deleted", err, uncertainDeleteNext)
+	} else if err != nil {
 		return toolError("%v", err)
 	}
 	return textResult(map[string]any{"deleted": true, "message_id": m.ID, "chat_jid": m.ChatJID}, false)
@@ -1140,7 +1165,7 @@ func (s *Server) checkNumbers(ctx context.Context, a arguments) map[string]any {
 	// The numbers are positional: after "--", none can be a flag.
 	args := append([]string{"contacts", "check", "--"}, a.Numbers...)
 	var out any
-	if err := s.exclusive(ctx, "check numbers", &out, args...); err != nil {
+	if err := s.relayed(ctx, "check numbers", &out, args...); err != nil {
 		return toolError("%v", err)
 	}
 	return textResult(map[string]any{"results": out, "note": "a number WhatsApp did not answer for is unknown, not confirmed absent"}, false)
@@ -1158,7 +1183,7 @@ func (s *Server) profilePicture(ctx context.Context, a arguments) map[string]any
 		args = append(args, "--preview")
 	}
 	var out any
-	if err := s.exclusive(ctx, "profile picture", &out, args...); err != nil {
+	if err := s.relayed(ctx, "profile picture", &out, args...); err != nil {
 		return toolError("%v", err)
 	}
 	return textResult(out, false)

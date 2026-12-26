@@ -3,10 +3,13 @@ package mcp
 import (
 	"context"
 	"strings"
+
+	"github.com/BrOrlandi/whatsapp-mcp-local/internal/wacli"
 )
 
-// Group changes need the store lock, so each one pauses sync for the seconds
-// it takes. They are rare enough for that to be the right trade.
+// Group changes need the store lock, so sync pauses for the seconds they
+// take; the ones asked for together share a pause. The invite link goes
+// through the running sync instead.
 
 func groupJID(a arguments) (string, map[string]any) {
 	jid := strings.TrimSpace(a.GroupJID)
@@ -102,7 +105,9 @@ func (s *Server) groupInviteLink(ctx context.Context, a arguments) map[string]an
 		verb = "revoke"
 	}
 	var out map[string]any
-	if err := s.exclusive(ctx, "group invite link", &out, "groups", "invite", "link", verb, "--jid", jid); err != nil {
+	if err := s.relayed(ctx, "group invite link", &out, "groups", "invite", "link", verb, "--jid", jid); a.Reset && wacli.OutcomeUnknown(err) {
+		return uncertainResult("reset", err, uncertainLinkNext)
+	} else if err != nil {
 		return toolError("%v", err)
 	}
 	result := map[string]any{"group_jid": jid, "group": s.index.Names.Name(ctx, jid), "reset": a.Reset}
