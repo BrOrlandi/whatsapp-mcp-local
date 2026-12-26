@@ -16,6 +16,7 @@ import (
 func TestAnotherNumberDeletesThePreviousConversations(t *testing.T) {
 	port := freePort(t)
 	d, store := startDaemon(t, port, true)
+	t.Cleanup(d.Stop)           // or its sync outlives the test
 	waitSync(t, d, "connected") // the number paired now owns the history
 	seedStore(t, store)
 
