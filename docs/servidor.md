@@ -90,9 +90,9 @@ mantém os dados. Para trocar só a senha, veja [Trocar a
 senha](#trocar-a-senha).
 
 A imagem é `ghcr.io/brorlandi/whatsapp-mcp-local`, para servidores `amd64` e
-`arm64` (Raspberry Pi 4 e 5, servidores ARM). No `amd64`, o processador
-precisa ter AVX2, uma exigência do wacli; para conferir, `grep -c avx2
-/proc/cpuinfo` precisa dar mais que zero.
+`arm64` (Raspberry Pi 4 e 5, servidores ARM). No `amd64`, as versões da 1.8 à
+1.10.0 precisam de um processador com AVX2, uma exigência do wacli que elas
+levam; a 1.10.1 roda também nos mais antigos.
 
 ### Tailscale Funnel
 
@@ -461,7 +461,7 @@ Sem Docker, os dados ficam em `~/.whatsapp-mcp` e na pasta do wacli
 | A ferramenta recebe *not allowed for this connection* | A conexão é *Só leitura*. Para enviar, mude para *Completo* em *Gerenciar* |
 | A ferramenta recebe *asked WhatsApp about too many numbers or groups lately* | O limite das consultas ao WhatsApp. Espere o tempo que a mensagem diz |
 | O contêiner não fica `healthy` | `docker compose logs whatsapp-mcp` mostra o motivo |
-| `CPU ISA level is lower than required` no registro | O processador `amd64` não tem AVX2 (`grep -c avx2 /proc/cpuinfo` dá zero), e o wacli não roda nele |
+| `CPU ISA level is lower than required` no registro | O processador `amd64` não tem AVX2 (`grep -c avx2 /proc/cpuinfo` dá zero), e o wacli das versões da 1.8 à 1.10.0 não roda nele. Atualize para a 1.10.1 ou mais nova |
 
 O registro, com Docker: `docker compose logs -f whatsapp-mcp`. Sem Docker:
 `whatsapp-mcp logs -f`.

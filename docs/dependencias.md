@@ -27,7 +27,7 @@ Claude Code ───HTTP───┤ MCP + painel ── supervisor ──► w
 | | |
 |---|---|
 | O que é | Cliente de WhatsApp em linha de comando, de [openclaw/wacli](https://github.com/openclaw/wacli), licença MIT |
-| Versão em uso | 0.28.0, dentro do app, fixada em `build/wacli.env` com o sha256 de cada sistema |
+| Versão em uso | 0.31.0, dentro do app, fixada em `build/wacli.env` com o sha256 de cada sistema |
 | Para que serve | Pareia o computador como dispositivo conectado, mantém a sessão, recebe e guarda as mensagens, envia, baixa mídia |
 
 É a dependência mais importante, e o projeto depende de várias partes dela, não
@@ -156,7 +156,9 @@ no Linux; na linha de comando, `~/.wacli` e `~/.whatsapp-mcp`):
 O app lê o `wacli.db` em modo somente leitura. Ao parear de novo, se o WhatsApp
 rejeitar o dispositivo e o wacli deixar tanto o marcador `SESSION_REVOKED`
 quanto o registro antigo no `session.db`, o app conclui a remoção desse
-registro com o `LOCK` do wacli em mãos e pede um novo código. O `state.db`
+registro com o `LOCK` do wacli em mãos e pede um novo código. Desde o 0.31, o
+`wacli auth` nem começa com o marcador na pasta: o app o tira antes de cada
+pareamento, e o wacli o grava de novo se o WhatsApp rejeitar o dispositivo. O `state.db`
 guarda de que número são as conversas: se o WhatsApp parear outro número, o app
 apaga, com o sync parado, o `wacli.db` (o wacli cria outro), as transcrições,
 as marcações, `media/` e `exports/`, e nunca o `session.db`. Só quando o dono
