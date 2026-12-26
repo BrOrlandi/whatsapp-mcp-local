@@ -4,7 +4,7 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), com versões em
 [SemVer](https://semver.org/lang/pt-BR/).
 
-## [1.10.1] - 2026-12-11
+## [1.10.1] - 2026-12-26
 
 ### Corrigido
 
@@ -20,10 +20,29 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
   antigos, a parte do app que conversa com o WhatsApp não abria ("CPU ISA
   level is lower than required"), no AppImage, no `.deb`, na linha de comando
   e no servidor em Docker.
+- **Mensagens agendadas por outras pessoas aparecem na hora marcada.** Antes,
+  a mensagem que alguém agendava para você ficava vazia na conversa. As que já
+  estão vazias só se completam se o WhatsApp as entregar de novo.
+- **Edições e mensagens apagadas ficam na conversa certa.** Em alguns casos,
+  quando um contato editava ou apagava uma mensagem, a mudança era guardada em
+  outra conversa ou no nome de outra pessoa. O que já foi guardado errado não
+  muda.
+- **Marcar como lida ou não lida combina com o celular em mais casos:** nas
+  suas próprias mensagens e em alguns grupos.
 
-Inclui o wacli 0.28.0, que corrige o Linux em processadores mais antigos,
-guarda o texto das respostas da Meta AI (que passam a aparecer na conversa e
-na busca) e baixa arquivos grandes usando menos memória.
+### Segurança
+
+- A parte do app que conversa com o WhatsApp vem com correções de quatro
+  falhas de segurança da linguagem em que é feita (Go). No Windows, a pasta
+  onde ela guarda as conversas fica restrita à sua conta do computador.
+
+Inclui o wacli 0.31.0 (a 1.10.0 trazia o 0.27.0), que também guarda o texto
+das respostas da Meta AI que chegam a partir de agora, acha na busca o texto
+dos botões das mensagens de empresas e baixa arquivos grandes usando menos
+memória. Na primeira vez que abre, o app atualiza sozinho o arquivo das
+conversas, sem perder nenhuma.
+
+## [1.10.0] - 2026-12-06
 
 ### Adicionado
 
