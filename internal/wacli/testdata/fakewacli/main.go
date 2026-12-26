@@ -6,8 +6,10 @@
 // Files in the store steer it: AUTHED marks the store as paired, HANG makes
 // auth keep going after the link like a large account's history does,
 // calls.log records which kind of command ran, and args.log every command
-// line, sync's included. SESSION_REVOKED with a device row in session.db, or
-// REJECT_ALWAYS, makes auth report a logout on connect, before any code.
+// line, sync's included. SESSION_REVOKED makes auth refuse to start, as wacli
+// does since 0.31. DEVICE_REVOKED with a device row in session.db, or
+// REJECT_ALWAYS, makes auth report a logout on connect, before any code, and
+// leave SESSION_REVOKED.
 // session.db-journal makes a read-only auth status fail until a writable one
 // runs, LEAVE_JOURNAL makes auth leave one after the link. PHONE is the
 // number auth status reports; PAIR_AS makes auth link that number.
@@ -185,16 +187,24 @@ func auth(args []string) {
 		case <-time.After(d):
 		}
 	}
+	if exists("SESSION_REVOKED") {
+		event("error", map[string]any{"message": "WhatsApp session was revoked; run `wacli auth logout`, then `wacli auth` or `wacli auth --phone NUMBER` to pair again"})
+		os.Exit(1)
+	}
 	event("auth_starting", nil)
+	reject := func() {
+		_ = os.WriteFile(filepath.Join(store, "SESSION_REVOKED"), nil, 0o600)
+		event("logged_out", map[string]any{"on_connect": true, "reason_code": 401})
+	}
 	// REJECT_ALWAYS stands for a store WhatsApp keeps rejecting even after
 	// the old device is gone, so a recovery that loops would show.
 	if exists("REJECT_ALWAYS") {
-		event("logged_out", map[string]any{"on_connect": true, "reason_code": 401})
+		reject()
 		return
 	}
 	// A revoked store can still contain the old device. Real wacli then
 	// tries that device, emits logged_out and exits cleanly before any QR.
-	if exists("SESSION_REVOKED") {
+	if exists("DEVICE_REVOKED") {
 		db, err := sql.Open("sqlite", filepath.Join(store, "session.db"))
 		if err != nil {
 			fail(err.Error())
@@ -206,7 +216,7 @@ func auth(args []string) {
 			fail(err.Error())
 		}
 		if devices != 0 {
-			event("logged_out", map[string]any{"on_connect": true, "reason_code": 401})
+			reject()
 			return
 		}
 	}

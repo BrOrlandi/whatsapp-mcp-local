@@ -155,7 +155,7 @@ func TestAnAgentOutsideUploadsAFileAndSendsIt(t *testing.T) {
 	if b, _ := json.Marshal(out); strings.Contains(string(b), `"isError":true`) {
 		t.Fatalf("the document's send: %s", b)
 	}
-	if log := argsLog(); !strings.Contains(log, "--as document --filename relatório final.pdf") {
+	if log := argsLog(); !strings.Contains(log, "--as document --filename=relatório final.pdf") {
 		t.Errorf("the document's name:\n%s", log)
 	}
 	if rec := serveAgent(h, uploadRequest("/mcp/files/"+strings.Repeat("0", 48), strings.NewReader("x"), nil)); rec.Code != http.StatusUnauthorized {

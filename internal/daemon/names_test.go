@@ -50,9 +50,9 @@ func TestNamesAndChatIDsAreAcceptedAsInV180(t *testing.T) {
 		args map[string]any
 		line string
 	}{
-		{"send_text_message", map[string]any{"to": "Mãe", "text": "oi"}, "send text --to Mãe --message oi"},
+		{"send_text_message", map[string]any{"to": "Mãe", "text": "oi"}, "send text --to Mãe --message=oi"},
 		{"send_location", map[string]any{"to": "Mãe", "latitude": -23.5, "longitude": -46.6}, "send location --to Mãe"},
-		{"send_poll", map[string]any{"to": "Mãe", "question": "Q?", "options": []string{"a", "b"}}, "send poll --to Mãe --question Q?"},
+		{"send_poll", map[string]any{"to": "Mãe", "question": "Q?", "options": []string{"a", "b"}}, "send poll --to Mãe --question=Q?"},
 		{"get_profile_picture", map[string]any{"to": "Mãe"}, "profile picture-info --jid Mãe"},
 		{"forward_message", map[string]any{"message_id": "M1", "to": "Lucas"}, "messages forward --chat " + testMae + " --id M1 --to Lucas"},
 		{"send_typing", map[string]any{"to": "Mãe"}, "presence typing --to Mãe"},

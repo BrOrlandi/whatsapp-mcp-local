@@ -64,12 +64,12 @@ func (s *Server) updateGroup(ctx context.Context, a arguments) map[string]any {
 	defer cancel()
 	err := s.supervisor.Exclusive(ctx, "update group", func(ctx context.Context) error {
 		if name != "" {
-			if _, err := s.cli.Run(ctx, "groups", "rename", "--jid", jid, "--name", name); err != nil {
+			if _, err := s.cli.Run(ctx, "groups", "rename", "--jid", jid, "--name="+name); err != nil {
 				return err
 			}
 		}
 		if a.Description != nil {
-			if _, err := s.cli.Run(ctx, "groups", "description", "--jid", jid, "--text", *a.Description); err != nil {
+			if _, err := s.cli.Run(ctx, "groups", "description", "--jid", jid, "--text="+strings.TrimSpace(*a.Description)); err != nil {
 				return err
 			}
 		}

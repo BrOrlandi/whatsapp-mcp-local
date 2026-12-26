@@ -14,7 +14,7 @@ import (
 func revokedStore(t *testing.T) (*CLI, *sql.DB) {
 	t.Helper()
 	store, cli := fakeStore(t)
-	for _, name := range []string{"LOCK", "SESSION_REVOKED"} {
+	for _, name := range []string{"LOCK", "SESSION_REVOKED", "DEVICE_REVOKED"} {
 		if err := os.WriteFile(filepath.Join(store, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -35,11 +35,30 @@ func revokedStore(t *testing.T) (*CLI, *sql.DB) {
 }
 
 func TestPairingRecoversRevokedDevice(t *testing.T) {
-	for _, tc := range []struct{ method, phone, state string }{
-		{"QR", "", "qr"}, {"phone", "15550100000", "code"},
+	for _, tc := range []struct {
+		name, phone, state string
+		marker, device     bool
+		auths              int
+	}{
+		{"QR", "", "qr", true, true, 2},
+		{"phone", "15550100000", "code", true, true, 2},
+		// Revoked while the app was closed: auth is the one to find out.
+		{"no marker yet", "", "qr", false, true, 2},
+		// A recovery cancelled at the QR code by an app before 1.10.1.
+		{"device already gone", "", "qr", true, false, 1},
 	} {
-		t.Run(tc.method, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			cli, session := revokedStore(t)
+			if !tc.marker {
+				if err := os.Remove(filepath.Join(cli.StoreDir, "SESSION_REVOKED")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !tc.device {
+				if _, err := session.Exec("PRAGMA foreign_keys = 1; DELETE FROM whatsmeow_device"); err != nil {
+					t.Fatal(err)
+				}
+			}
 			index, err := sql.Open("sqlite", filepath.Join(cli.StoreDir, "wacli.db"))
 			if err != nil {
 				t.Fatal(err)
@@ -78,8 +97,8 @@ func TestPairingRecoversRevokedDevice(t *testing.T) {
 				t.Fatalf("indexed message: %q, %v", id, err)
 			}
 			log, err := os.ReadFile(filepath.Join(cli.StoreDir, "args.log"))
-			if err != nil || strings.Count(string(log), "auth --events") != 2 {
-				t.Fatalf("expected one retry, got %s (%v)", log, err)
+			if err != nil || strings.Count(string(log), "auth --events") != tc.auths {
+				t.Fatalf("expected %d auth runs, got %s (%v)", tc.auths, log, err)
 			}
 		})
 	}

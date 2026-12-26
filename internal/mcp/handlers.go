@@ -345,7 +345,7 @@ func (s *Server) listChats(ctx context.Context, a arguments) map[string]any {
 	defer cancel()
 	args := []string{"--read-only", "chats", "list", "--limit", strconv.Itoa(limit(a.Limit, 50))}
 	if q := strings.TrimSpace(a.Search); q != "" {
-		args = append(args, "--query", q)
+		args = append(args, "--query="+q)
 	}
 	var chats []map[string]any
 	if err := s.cli.Decode(ctx, &chats, args...); err != nil {
@@ -694,7 +694,7 @@ func (s *Server) sendText(ctx context.Context, a arguments) map[string]any {
 	if strings.TrimSpace(a.To) == "" || a.Text == "" {
 		return toolError("to and text are required")
 	}
-	args := []string{"send", "text", "--to", a.To, "--message", a.Text}
+	args := []string{"send", "text", "--to", a.To, "--message=" + a.Text}
 	draft := map[string]any{"text": a.Text}
 	reply, fail := s.replyArgs(ctx, a.ReplyTo, a.To)
 	if fail != nil {
@@ -847,15 +847,15 @@ func (s *Server) sendMedia(ctx context.Context, a arguments) map[string]any {
 		}
 		args = append(args, "--ptt")
 	}
-	if a.Caption != "" {
-		args = append(args, "--caption", a.Caption)
+	if strings.TrimSpace(a.Caption) != "" {
+		args = append(args, "--caption="+a.Caption)
 	}
 	if a.Filename == "" && up != nil && as == "document" {
 		// The name as the agent gave it, not the server's safe copy of it.
 		a.Filename = up.display
 	}
-	if a.Filename != "" {
-		args = append(args, "--filename", a.Filename)
+	if strings.TrimSpace(a.Filename) != "" {
+		args = append(args, "--filename="+a.Filename)
 	}
 	if reply != nil {
 		args = append(args, reply.args...)
@@ -998,7 +998,7 @@ func (s *Server) sendLocation(ctx context.Context, a arguments) map[string]any {
 		}
 	}
 	if label != "" {
-		args = append(args, "--name", label)
+		args = append(args, "--name="+label)
 	}
 	out, err := s.delegated(ctx, args...)
 	return s.sent(ctx, out, err, webhook.Sent{Location: map[string]any{"latitude": *a.Latitude, "longitude": *a.Longitude,
@@ -1012,9 +1012,9 @@ func (s *Server) sendPoll(ctx context.Context, a arguments) map[string]any {
 	if len(a.Options) < 2 || len(a.Options) > 12 {
 		return toolError("a poll needs two to twelve options")
 	}
-	args := []string{"send", "poll", "--to", a.To, "--question", a.Question}
+	args := []string{"send", "poll", "--to", a.To, "--question=" + a.Question}
 	for _, o := range a.Options {
-		args = append(args, "--option", o)
+		args = append(args, "--option="+o)
 	}
 	maxAnswers := 1
 	if a.MaxAnswers > 1 {
@@ -1038,7 +1038,7 @@ func (s *Server) editMessage(ctx context.Context, a arguments) map[string]any {
 	}
 	// An edit that may or may not have gone out leaves the message there
 	// either way: its text, not its presence, tells.
-	out, err := s.delegated(ctx, "messages", "edit", "--chat", m.ChatJID, "--id", m.ID, "--message", a.Text)
+	out, err := s.delegated(ctx, "messages", "edit", "--chat", m.ChatJID, "--id", m.ID, "--message="+a.Text)
 	return sendResultNext(out, err, uncertainEditNext)
 }
 
@@ -1049,9 +1049,9 @@ func (s *Server) react(ctx context.Context, a arguments) map[string]any {
 	}
 	emoji := "👍"
 	if a.Emoji != nil {
-		emoji = *a.Emoji
+		emoji = strings.TrimSpace(*a.Emoji)
 	}
-	args := []string{"send", "react", "--to", m.ChatJID, "--id", m.ID, "--reaction", emoji}
+	args := []string{"send", "react", "--to", m.ChatJID, "--id", m.ID, "--reaction=" + emoji}
 	sender, err := s.reactionSender(ctx, m)
 	if err != nil {
 		return toolError("%v", err)

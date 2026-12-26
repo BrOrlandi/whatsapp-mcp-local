@@ -178,7 +178,7 @@ func TestNewToolsReachWacliTheRightWay(t *testing.T) {
 		"link_preview": false}); isErr {
 		t.Fatalf("send: %v", res)
 	}
-	if log := argsLog(); !strings.Contains(log, "send text --to "+testMae+" --message veja https://example.com --no-preview") {
+	if log := argsLog(); !strings.Contains(log, "send text --to "+testMae+" --message=veja https://example.com --no-preview") {
 		t.Errorf("link_preview false did not reach wacli as --no-preview:\n%s", log)
 	}
 	if res, _ := callTool(t, port, "send_text_message", map[string]any{"to": testMae, "text": "veja https://example.com",
@@ -276,8 +276,8 @@ func TestNewToolsReachWacliTheRightWay(t *testing.T) {
 	if res, isErr := callTool(t, port, "react_to_message", map[string]any{"message_id": "L1", "emoji": "👍"}); isErr {
 		t.Fatalf("react to own: %v", res)
 	}
-	if log := argsLog(); !strings.Contains(log, "send react --to "+testMae+" --id M1 --reaction 🧡 --sender "+testMae) ||
-		!strings.Contains(log, "send react --to "+testLucas+" --id L1 --reaction 👍\n") {
+	if log := argsLog(); !strings.Contains(log, "send react --to "+testMae+" --id M1 --reaction=🧡 --sender "+testMae) ||
+		!strings.Contains(log, "send react --to "+testLucas+" --id L1 --reaction=👍\n") {
 		t.Errorf("reaction sender wrong:\n%s", log)
 	}
 
@@ -286,7 +286,7 @@ func TestNewToolsReachWacliTheRightWay(t *testing.T) {
 	if res, isErr := callTool(t, port, "react_to_message", map[string]any{"message_id": "G1", "emoji": "🧡"}); isErr {
 		t.Fatalf("react in group: %v", res)
 	}
-	if !strings.Contains(argsLog(), "send react --to "+testGroup+" --id G1 --reaction 🧡 --sender 5511912345678@s.whatsapp.net") {
+	if !strings.Contains(argsLog(), "send react --to "+testGroup+" --id G1 --reaction=🧡 --sender 5511912345678@s.whatsapp.net") {
 		t.Errorf("own group message reacted without the account:\n%s", argsLog())
 	}
 
