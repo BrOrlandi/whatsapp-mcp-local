@@ -81,9 +81,10 @@ open -a "` + appPath + `"`
 		t.Errorf("offline_since = %s, not shortly before the restart", since)
 	}
 	// One sync left running: the old one went with the old app. The tools
-	// start short-lived ones too, so allow them a moment to end.
+	// start short-lived ones too, so allow them a moment to end. Only the
+	// app's own wacli counts: unit tests run on this Mac too, with a fake one.
 	eventually(t, 30*time.Second, "a single wacli sync after the restart", func() bool {
-		out, _ := remote(t, a.e, `pgrep -f "wacli.* sync" | wc -l`, nil)
+		out, _ := remote(t, a.e, `pgrep -f "WhatsApp MCP.app/.*/wacli.* sync" | wc -l`, nil)
 		return strings.TrimSpace(out) == "1"
 	})
 }
