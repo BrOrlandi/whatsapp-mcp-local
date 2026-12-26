@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// HistoryJob is one sync_history request running in the background. Each
-// conversation is its own exclusive step, so sends issued meanwhile wait for
-// at most one conversation rather than for the whole job.
+// HistoryJob is one sync_history request running in the background. Its
+// conversations share a pause of sync, which ends between two of them when a
+// send is waiting: a send waits for one conversation at most.
 type HistoryJob struct {
 	StartedAt  time.Time      `json:"started_at"`
 	FinishedAt *time.Time     `json:"finished_at,omitempty"`
@@ -81,24 +81,27 @@ func (s *Server) RequestHistory(ctx context.Context, chatJID string, count, roun
 }
 
 func (s *Server) runHistory(job *HistoryJob, count, rounds int) {
-	for _, chat := range job.Chats {
+	step := func(ctx context.Context, chat string) error {
 		s.historyMu.Lock()
 		job.Current = chat
 		s.historyMu.Unlock()
-
-		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(rounds)*3*time.Minute)
+		ctx, cancel := context.WithTimeout(ctx, time.Duration(rounds)*3*time.Minute)
+		defer cancel()
 		var out struct {
 			MessagesAdded int `json:"messages_added"`
 		}
-		err := s.supervisor.Exclusive(ctx, "history backfill "+chat, func(ctx context.Context) error {
-			return s.cli.Decode(ctx, &out, "history", "backfill", "--chat", chat,
-				"--count", strconv.Itoa(count), "--requests", strconv.Itoa(rounds), "--wait", "40s")
-		})
-		cancel()
-
+		// --events makes wacli say when it asks the phone for the account's
+		// settings, which the diagnostic log counts.
+		err := s.cli.Decode(ctx, &out, "history", "backfill", "--chat", chat,
+			"--count", strconv.Itoa(count), "--requests", strconv.Itoa(rounds), "--wait", "40s", "--events")
+		s.historyMu.Lock()
+		job.Added += out.MessagesAdded
+		s.historyMu.Unlock()
+		return err
+	}
+	s.supervisor.History(context.Background(), job.Chats, step, func(chat string, err error) {
 		s.historyMu.Lock()
 		job.Done++
-		job.Added += out.MessagesAdded
 		if err != nil {
 			job.Failures[chat] = err.Error()
 		}
@@ -106,7 +109,7 @@ func (s *Server) runHistory(job *HistoryJob, count, rounds int) {
 		if err != nil {
 			s.logger.Warn("history backfill failed", "chat", chat, "error", err)
 		}
-	}
+	})
 	s.historyMu.Lock()
 	now := time.Now().UTC()
 	job.FinishedAt = &now

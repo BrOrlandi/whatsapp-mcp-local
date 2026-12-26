@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,6 +46,9 @@ type envelope struct {
 type Error struct {
 	Args    []string
 	Message string
+	// Killed is a wacli stopped from outside before it answered: what it
+	// did is not known.
+	Killed bool
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -85,6 +90,7 @@ func (c *CLI) Run(ctx context.Context, args ...string) (data json.RawMessage, er
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
+	eventError := c.readEvents(args, stderr.Bytes())
 
 	var env envelope
 	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &env); err == nil {
@@ -104,14 +110,45 @@ func (c *CLI) Run(ctx context.Context, args ...string) (data json.RawMessage, er
 		command, _ := commandShape(args)
 		return nil, fmt.Errorf("could not read wacli's answer to %s", command)
 	}
-	detail := lastLine(stderr.String())
+	detail := eventError
+	if detail == "" {
+		detail = lastLine(stderr.String())
+	}
 	if detail == "" && runErr != nil {
 		detail = runErr.Error()
 	}
 	if detail == "" {
 		detail = "no output"
 	}
-	return nil, &Error{Args: args, Message: detail}
+	var exit *exec.ExitError
+	return nil, &Error{Args: args, Message: detail, Killed: errors.As(runErr, &exit) && exit.ExitCode() == -1}
+}
+
+// readEvents reads what a command run with --events said on the way: its
+// requests to the phone go to the day's totals, as sync's do, and its last
+// error, which wacli then reports as an event, is returned.
+func (c *CLI) readEvents(args []string, stderr []byte) (lastError string) {
+	if !slices.Contains(args, "--events") {
+		return ""
+	}
+	for _, line := range bytes.Split(stderr, []byte("\n")) {
+		var ev struct {
+			Event string         `json:"event"`
+			Data  map[string]any `json:"data"`
+		}
+		if json.Unmarshal(line, &ev) != nil {
+			continue
+		}
+		if name := recoveryRequest(ev.Event, ev.Data); name != "" {
+			command, _ := commandShape(args)
+			c.Diag.Event("wacli", name, diag.Fields{"during": command})
+			c.Diag.Daily(name)
+		}
+		if ev.Event == "error" {
+			lastError, _ = ev.Data["message"].(string)
+		}
+	}
+	return lastError
 }
 
 // commandShape is a command's words ("chats mark-read") and its flag names,
@@ -190,9 +227,38 @@ func (c *CLI) Supports(ctx context.Context, flag string, command ...string) bool
 	return bytes.Contains(out, []byte(flag))
 }
 
+// lockWord is "lock" or "locked" as a word: a "blocked" contact is no lock.
+var lockWord = regexp.MustCompile(`(?i)\block(ed)?\b`)
+
 // IsLockError reports whether wacli refused because another process holds the
-// store lock.
+// store lock. That happens before anything is asked of WhatsApp, so the
+// command may run again; an answer that got lost is never one.
 func IsLockError(err error) bool {
 	var e *Error
-	return errors.As(err, &e) && strings.Contains(strings.ToLower(e.Message), "lock")
+	return errors.As(err, &e) && lockWord.MatchString(e.Message) && !OutcomeUnknown(err)
+}
+
+// OutcomeUnknown reports whether a command may have done its work on WhatsApp
+// although it failed: it was stopped before answering, answered something
+// unreadable, or handed the request to sync and lost the reply. Repeating it
+// could do it twice.
+func OutcomeUnknown(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+		strings.Contains(err.Error(), "could not read wacli's answer") {
+		return true
+	}
+	var e *Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	// wacli's own words for a request that reached sync.
+	for _, s := range []string{"outcome unknown", "may still have gone through", "check before retrying"} {
+		if strings.Contains(e.Message, s) {
+			return true
+		}
+	}
+	return e.Killed
 }

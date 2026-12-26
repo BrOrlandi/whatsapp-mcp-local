@@ -13,6 +13,10 @@
 // session.db-journal makes a read-only auth status fail until a writable one
 // runs, LEAVE_JOURNAL makes auth leave one after the link. PHONE is the
 // number auth status reports; PAIR_AS makes auth link that number.
+// OLD_WACLI is a wacli whose sync does not take the lookups and deletes over
+// its socket; LOST_REPLY makes those answer that sync took the request and
+// the reply was lost. BACKFILL_MS is how long a history request takes, and
+// RECOVERY makes sync and history requests ask the phone for the settings.
 // SEND_UNREADABLE makes send file answer half a reply, as a send that may
 // have gone out without its confirmation.
 package main
@@ -63,7 +67,49 @@ func main() {
 			return
 		}
 		reply(map[string]any{"ok": true})
-	case "messages forward", "messages delete", "messages revoke", "groups participants", "groups leave", "groups rename", "groups invite":
+	case "contacts check":
+		throughSync("contacts_check")
+		results := []map[string]any{}
+		for _, a := range args[2:] {
+			if a != "--" {
+				results = append(results, map[string]any{"query": a, "phone": a, "registered": true, "responded": true})
+			}
+		}
+		reply(results)
+	case "profile picture-info":
+		throughSync("profile_picture_info")
+		reply(map[string]any{"jid": args[3], "id": "PIC", "url": "https://example.com/pic.jpg"})
+	case "groups info":
+		throughSync("group_info")
+		reply(map[string]any{"JID": args[3]})
+	case "groups invite":
+		throughSync("group_invite_link")
+		body := map[string]any{"jid": args[5], "link": "https://chat.whatsapp.com/FAKE"}
+		if args[3] == "revoke" {
+			body["revoked"] = true
+		}
+		reply(body)
+	case "messages delete":
+		throughSync("delete_for_me_bound")
+		reply(map[string]any{"deleted_for_me": true})
+	case "messages revoke":
+		throughSync("delete_bound")
+		reply(map[string]any{"revoked": true})
+	case "history backfill":
+		if locked() {
+			fail("store is locked by another process")
+		}
+		record("exclusive")
+		if exists("RECOVERY") {
+			event("app_state_recovery_requested", map[string]any{"name": "regular_low", "id": "3EB0C431D5A2F1E9B7"})
+		}
+		if raw, err := os.ReadFile(filepath.Join(store, "BACKFILL_MS")); err == nil {
+			if d, err := time.ParseDuration(strings.TrimSpace(string(raw)) + "ms"); err == nil {
+				time.Sleep(d)
+			}
+		}
+		reply(map[string]any{"messages_added": 1})
+	case "messages forward", "groups participants", "groups leave", "groups rename", "groups description":
 		if locked() {
 			fail("store is locked by another process")
 		}
@@ -111,6 +157,25 @@ func main() {
 		reply(map[string]any{"sent": true, "id": "ABC"})
 	default:
 		fail("unknown")
+	}
+}
+
+// throughSync is a command a running sync takes over its socket, or the
+// command's own work with the store when no sync runs.
+func throughSync(kind string) {
+	if !locked() {
+		record("exclusive")
+		return
+	}
+	if exists("OLD_WACLI") || !delegateUp() {
+		fail("store is locked (another wacli is running?): store locked: resource temporarily unavailable (pid=1)")
+	}
+	record("delegated")
+	if exists("LOST_REPLY") {
+		if strings.HasPrefix(kind, "delete") {
+			fail("delete outcome unknown: the message may already be deleted, so check the chat before retrying: EOF")
+		}
+		fail("lost reply from the running sync process; the " + kind + " may still have gone through, so check before retrying: EOF")
 	}
 }
 
@@ -286,6 +351,10 @@ func syncFollow() {
 		os.Exit(1)
 	}
 	event("connected", nil)
+	record("sync_start")
+	if exists("RECOVERY") {
+		event("warning", map[string]any{"code": "app_state_recovery_requested_background", "name": "regular_low", "id": "3EB0C431D5A2F1E9B7"})
+	}
 	if exists("UNDECRYPTABLE") {
 		// What a real sync reports when a message cannot be read, and the
 		// way whatsmeow's own errors arrive: a plain line.

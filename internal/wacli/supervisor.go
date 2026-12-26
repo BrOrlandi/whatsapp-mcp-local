@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -26,14 +25,16 @@ import (
 // else (history backfill, archive/pin/mute, live lookups) needs the lock
 // itself. The supervisor is what makes both kinds safe to call at any moment:
 // delegated operations share a read lock and wait for the socket, exclusive
-// operations take the write lock, stop sync, run, and start it again. The
+// operations take the write lock, stop sync, run, and start it again, several
+// in one pause when they are asked for together (exclusive.go). The
 // seconds sync is down are covered by WhatsApp's offline queue, which it
 // replays on reconnect.
 type Supervisor struct {
 	cli    *CLI
 	logger *slog.Logger
 
-	ops sync.RWMutex // delegated operations read-lock it, exclusive ones write-lock it
+	ops   sync.RWMutex // delegated operations read-lock it, exclusive ones write-lock it
+	queue pauseQueue   // the exclusive ones, in line (exclusive.go)
 
 	mu        sync.Mutex
 	changed   chan struct{}
@@ -47,6 +48,7 @@ type Supervisor struct {
 	lastError string
 	restarts  int
 	pausedFor string
+	startWhy  string // why sync starts next, for the diagnostic log
 	events    []Event
 
 	pair   pairer
@@ -107,7 +109,7 @@ func NewSupervisor(cli *CLI, logger *slog.Logger) *Supervisor {
 		logger = slog.Default()
 	}
 	return &Supervisor{cli: cli, logger: logger, want: true, wake: make(chan struct{}, 1), changed: make(chan struct{}, 1),
-		state: "starting", since: time.Now()}
+		state: "starting", since: time.Now(), startWhy: "app started"}
 }
 
 // SetWebhook makes sync post every live message and receipt to url, signed
@@ -139,6 +141,14 @@ func (s *Supervisor) count(name string) {
 	l := s.diag
 	s.mu.Unlock()
 	l.Count(name)
+}
+
+// daily adds one to each of the day's totals.
+func (s *Supervisor) daily(names ...string) {
+	s.mu.Lock()
+	l := s.diag
+	s.mu.Unlock()
+	l.Daily(names...)
 }
 
 // Changes signals, without blocking, every time sync's state changes, so a
@@ -210,7 +220,13 @@ func (s *Supervisor) Run(ctx context.Context) {
 	// waits for this loop to launch sync again; it never will once ctx ends.
 	s.stopping.Store(false)
 	stopWatch := context.AfterFunc(ctx, func() { s.stopping.Store(true) })
-	defer stopWatch()
+	defer func() {
+		// Run can see ctx end before the watch above fires, and calling it
+		// off then would leave an operation waiting for a sync that never
+		// comes back.
+		s.stopping.Store(true)
+		stopWatch()
+	}()
 	s.reclaimOrphan()
 	backoff := 2 * time.Second
 	for ctx.Err() == nil {
@@ -365,10 +381,13 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 	s.proc, s.exited = cmd.Process, exited
 	s.state, s.since = "starting", time.Now()
 	webhook := len(s.webhook) > 0
+	why := s.startWhy
+	s.startWhy = "exited" // unless a pause says otherwise, the next start follows an exit
 	s.mu.Unlock()
 	s.signalChange()
 	// The flags, never the webhook's address or secret.
-	s.note("sync_started", diag.Fields{"pid": cmd.Process.Pid, "flags": syncFlags(args), "webhook": webhook})
+	s.note("sync_started", diag.Fields{"pid": cmd.Process.Pid, "flags": syncFlags(args), "webhook": webhook, "why": why})
+	s.daily("sync_starts", "sync_starts_"+reasonKey(why))
 
 	// A stop of the daemon interrupts sync, and gives it the same 20 seconds
 	// a pause does to close its store before it is killed.
@@ -464,6 +483,9 @@ func (s *Supervisor) noteEvent(event string, data map[string]any) {
 		s.count("wacli_" + event)
 		return
 	}
+	if name := recoveryRequest(event, data); name != "" {
+		s.daily(name)
+	}
 	fields := diag.Fields{}
 	for k, v := range data {
 		fields[k] = v
@@ -472,6 +494,20 @@ func (s *Supervisor) noteEvent(event string, data map[string]any) {
 	l := s.diag
 	s.mu.Unlock()
 	l.Event("wacli", event, fields)
+}
+
+// recoveryRequest names the event by which wacli says it asked the phone to
+// send the account's settings again, or "" for any other event. The one it
+// makes in the background comes as a warning, with the name in its code.
+func recoveryRequest(event string, data map[string]any) string {
+	if event == "warning" {
+		event, _ = data["code"].(string)
+	}
+	switch event {
+	case "app_state_recovery_requested", "app_state_recovery_requested_background":
+		return event
+	}
+	return ""
 }
 
 // syncFlags are sync's flag names and plain values, without the webhook's.
@@ -526,13 +562,14 @@ func (s *Supervisor) stopSync(reason string) {
 }
 
 // startSync lets sync run again and waits until it has been launched (or the
-// loop has decided it cannot run, or Run is stopping). Exclusive calls it
+// loop has decided it cannot run, or Run is stopping). endTurn calls it
 // while still holding the operations lock, so a send queued behind a pause
 // cannot slip in, take the store lock itself, and make the restarting sync
 // fail on it.
-func (s *Supervisor) startSync() {
+func (s *Supervisor) startSync(why string) {
 	s.mu.Lock()
 	s.want = true
+	s.startWhy = why
 	s.pausedFor = ""
 	s.mu.Unlock()
 	s.nudge()
@@ -552,14 +589,21 @@ func (s *Supervisor) startSync() {
 // When sync is up it waits for its delegate socket, so a send issued seconds
 // after a restart does not fail on the lock.
 func (s *Supervisor) Delegated(ctx context.Context, fn func(context.Context) error) error {
+	s.queue.sends.Add(1)
 	s.ops.RLock()
+	s.queue.sends.Add(-1)
 	defer s.ops.RUnlock()
 	s.awaitDelegate(ctx)
+	if ctx.Err() != nil {
+		return ErrNotStarted
+	}
 	err := fn(ctx)
 	if IsLockError(err) {
 		// Sync was between holding the lock and opening its socket.
 		s.awaitDelegate(ctx)
-		err = fn(ctx)
+		if ctx.Err() == nil {
+			err = fn(ctx)
+		}
 	}
 	return err
 }
@@ -575,30 +619,4 @@ func (s *Supervisor) awaitDelegate(ctx context.Context) {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-}
-
-// Exclusive stops sync, runs an operation that needs the store lock, and
-// starts sync again whatever the outcome.
-func (s *Supervisor) Exclusive(ctx context.Context, reason string, fn func(context.Context) error) error {
-	waited := time.Now()
-	s.ops.Lock()
-	defer s.ops.Unlock()
-	started := time.Now()
-	s.stopSync(reason)
-	defer func() {
-		s.startSync()
-		s.note("sync_resumed", diag.Fields{"reason": reason, "stopped_ms": time.Since(started).Milliseconds()})
-	}()
-	s.note("exclusive_operation", diag.Fields{"reason": reason, "waited_ms": started.Sub(waited).Milliseconds()})
-	err := fn(ctx)
-	if IsLockError(err) {
-		// The lock is an flock the kernel releases as sync exits; give a
-		// straggling exit a moment before concluding someone else holds it.
-		time.Sleep(time.Second)
-		err = fn(ctx)
-	}
-	if IsLockError(err) {
-		return errors.Join(err, errors.New("the store is locked by a wacli process this gateway does not own; stop any `wacli sync` you started by hand"))
-	}
-	return err
 }

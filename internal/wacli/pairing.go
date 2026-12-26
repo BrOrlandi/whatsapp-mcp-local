@@ -91,7 +91,7 @@ func (s *Supervisor) StartPairing(phone string) error {
 	go func() {
 		defer s.pairWG.Done()
 		defer cancel()
-		err := s.Exclusive(ctx, "pairing", func(ctx context.Context) error { return s.pairDevice(ctx, gen, phone) })
+		err := s.exclusive(ctx, "pairing", aloneTurn, func(ctx context.Context) error { return s.pairDevice(ctx, gen, phone) })
 		s.updatePairing(gen, func(p *Pairing) {
 			switch {
 			case p.State == "cancelled":
@@ -314,7 +314,7 @@ func redactQR(ev struct {
 
 // Logout unlinks this machine from WhatsApp.
 func (s *Supervisor) Logout(ctx context.Context) error {
-	return s.Exclusive(ctx, "logout", func(ctx context.Context) error {
+	return s.exclusive(ctx, "logout", aloneTurn, func(ctx context.Context) error {
 		_, err := s.cli.Run(ctx, "auth", "logout")
 		return err
 	})
