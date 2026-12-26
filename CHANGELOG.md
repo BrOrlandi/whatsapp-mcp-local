@@ -4,6 +4,36 @@ O que muda para quem usa o WhatsApp MCP, versão a versão. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), com versões em
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.10.2] - 2026-12-26
+
+### Alterado
+
+- **Menos avisos de sincronização no iPhone.** Algumas pessoas recebem várias
+  vezes por dia o aviso de que a sincronização terminou. Ele pode aparecer
+  quando o app reinicia a conexão com o WhatsApp, e o app fazia isso em muitas
+  tarefas. Agora ele reinicia bem menos: verificar números, ver a foto de
+  perfil, consultar um grupo na hora, ver ou trocar o link de convite e apagar
+  mensagens não interrompem mais a conexão. Encaminhar várias mensagens
+  seguidas, mudar um grupo ou buscar o histórico de várias conversas passa a
+  reiniciar uma vez para várias tarefas, e não uma vez para cada. Ainda não
+  temos certeza de que essa é a única causa: se os avisos continuarem, conte
+  para a gente e mande os Logs.
+- **Os Logs contam os reinícios de cada dia**, com o motivo, e quantas vezes o
+  app pediu as configurações da conta ao celular, para comparar com a hora do
+  aviso. Não há números, nomes nem mensagens nessa contagem.
+
+### Corrigido
+
+- **Apagar uma mensagem ou trocar o link de um grupo nunca acontece duas
+  vezes.** Se a confirmação do WhatsApp se perde no caminho, a ferramenta diz
+  que não sabe se deu certo e pede para conferir, em vez de tentar de novo.
+- **Mensagens que chegavam durante essas tarefas podiam não acionar os
+  webhooks.** Como a conexão para menos vezes, isso acontece menos.
+- **Fechar o app no meio de uma dessas tarefas** às vezes demorava até 30
+  segundos.
+
+Inclui o wacli 0.31.0, o mesmo da 1.10.1.
+
 ## [1.10.1] - 2026-12-26
 
 ### Corrigido
