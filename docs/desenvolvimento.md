@@ -134,6 +134,10 @@ o CI (`.github/workflows/ci.yml`) roda tudo no macOS, no Windows e no Linux.
 Eles cobrem, entre outros:
 
 - operações exclusivas pausam e religam o sync, e envios concorrentes esperam;
+- operações pedidas juntas e as conversas de um histórico dividem uma pausa,
+  dentro dos limites, e nenhuma fica presa em erro, cancelamento ou ao fechar;
+- o que vai pelo sync não o interrompe, cai na pausa com um wacli antigo e não
+  se repete quando a resposta se perde;
 - o pareamento vai do QR code até o sync rodando, e entrega o histórico ao sync;
 - parar o núcleo não deixa nenhum wacli rodando;
 - trocar a porta abre a nova antes de fechar a antiga, recusa uma porta ocupada

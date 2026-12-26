@@ -19,15 +19,32 @@ janela e sem a bandeja, como serviço do sistema.
 - **Um único daemon é dono da sessão.** O wacli permite um só processo com o
   lock do store. O daemon mantém o `wacli sync --follow` sempre rodando, e todos
   os clientes falam com ele. Nenhum cliente sobe um segundo WhatsApp.
-- **Envios** (texto, arquivo, localização, enquete, reação, edição, "digitando")
-  e as mudanças de estado das conversas (marcar como lida, arquivar, fixar,
-  silenciar) vão para o sync que já está rodando, sem interrompê-lo. Um wacli
-  mais antigo, que não aceita essas mudanças pelo socket, cai na pausa abaixo.
-- **Operações que precisam do lock** (histórico, apagar mensagem, encaminhar,
-  administrar grupos, verificar números, foto de perfil) pausam o sync por
-  alguns segundos, rodam e religam o sync. O WhatsApp entrega na reconexão o
-  que chegou nesse intervalo, e os envios feitos durante a pausa esperam na
-  fila em vez de falhar.
+- **Envios** (texto, arquivo, localização, enquete, reação, edição, "digitando"),
+  as mudanças de estado das conversas (marcar como lida, arquivar, fixar,
+  silenciar), apagar mensagem, verificar números, foto de perfil, ler um grupo
+  ao vivo e o link de convite vão para o sync que já está rodando, sem
+  interrompê-lo. Um wacli mais antigo, que não aceita algum deles pelo socket,
+  responde que o banco está ocupado, e só então a operação cai na pausa abaixo.
+  Se a resposta se perde depois do pedido, nada é repetido: apagar e trocar o
+  link respondem `"uncertain"` e dizem como conferir.
+- **Operações que precisam do lock** (histórico, encaminhar, participantes,
+  nome e descrição de grupo, sair de grupo) pausam o sync por alguns segundos,
+  rodam e religam o sync. O WhatsApp entrega na reconexão o que chegou nesse
+  intervalo, e os envios feitos durante a pausa esperam na fila em vez de
+  falhar.
+- **O sync reinicia o mínimo possível**, porque cada início pode pedir ao
+  celular as configurações da conta de novo, e alguns iPhones avisam a cada
+  pedido. As operações pedidas enquanto outra roda usam a mesma pausa, até 3
+  delas ou 15 segundos. As conversas de um pedido de histórico também dividem
+  uma pausa, que acaba depois de 2 minutos ou assim que houver um envio
+  esperando: ele espera, no máximo, a conversa em andamento. Parear e
+  desconectar nunca dividem a pausa.
+- **O log de diagnóstico conta por dia** quantas vezes o sync iniciou, e por
+  quê (`sync_starts_app_started`, `sync_starts_after_forward_message`,
+  `sync_starts_exited` quando ele caiu sozinho…), e quantas vezes o wacli pediu
+  as configurações ao celular (`app_state_recovery_requested` e
+  `app_state_recovery_requested_background`). A última linha `day_totals` de um
+  dia é o total dele, e o arquivo de Logs traz um resumo em "Per day".
 - **Triagem, estatísticas e exportação** são consultas ao `wacli.db`. As marcas
   de "resolvido" e "adiado" ficam no `state.db` do app, junto das transcrições:
   nada disso chega ao WhatsApp.

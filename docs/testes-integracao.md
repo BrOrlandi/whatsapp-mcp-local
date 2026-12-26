@@ -75,7 +75,18 @@ log fica em `build/integration/`. Tudo verde é condição para publicar.
    a conversa volta como estava) e a prévia de `delete_message`, que não apaga. Cada envio
    devolve em `chat_jid` a conversa como as leituras a conhecem. No fim, tudo
    o que foi mandado é apagado para todos.
-6. **Transcrição:** os áudios de `integration/testdata/audio/` (feitos com a
+6. **Sincronização sem interrupção** (`TestApp/sync_stays_up`), também para
+   `WMCP_TO`: o processo do `wacli sync` é o mesmo antes e depois de
+   `check_numbers`, `get_profile_picture`, `get_group` com `live`,
+   `get_group_invite_link` e `delete_message` (para todos e só para mim), e o
+   recibo de uma mensagem mandada no meio delas chega pelo webhook. Um grupo que
+   a conta não administra recusa o link, e isso vale: o que se confere é que
+   nada parou. A troca do link só roda com `WMCP_GROUP`. Depois, três
+   encaminhamentos pedidos juntos e um histórico de cinco conversas têm de
+   reiniciar o sync menos vezes do que as operações, pela contagem do dia no
+   log de diagnóstico. Uma mensagem escrita por outra conta não é testada aqui:
+   a suíte só tem uma.
+7. **Transcrição:** os áudios de `integration/testdata/audio/` (feitos com a
    ElevenLabs por `scripts/integration-audio.py`, e
    guardados no repositório) vão como áudio para `WMCP_TO` e são transcritos no
    Mac de testes. Cada transcrição tem de trazer as palavras de `expect` em
@@ -85,19 +96,19 @@ log fica em `build/integration/`. Tudo verde é condição para publicar.
    caso novo, acrescente-o a `cases.json` e rode
    `ELEVENLABS_API_KEY=… scripts/integration-audio.py`, que só gera os que faltam
    (`--force` refaz todos).
-7. **Estado local:** `organise_chat` (fixar, silenciar e arquivar, e desfazer),
+8. **Estado local:** `organise_chat` (fixar, silenciar e arquivar, e desfazer),
    `mark_handled` e `snooze_chat`, e limpar as marcas.
-8. **Grupos:** `list_groups` e `get_group`; com `WMCP_GROUP`, `update_group`,
+9. **Grupos:** `list_groups` e `get_group`; com `WMCP_GROUP`, `update_group`,
    `get_group_invite_link` (e o `reset` sem `confirm`, que não troca o link) e
    `leave_group` sem `confirm`, que não sai.
-9. **API de mídia:** a retenção (mudada e posta de volta) e a prévia de
+10. **API de mídia:** a retenção (mudada e posta de volta) e a prévia de
    `purge_media`.
-10. **Ponte:** o `whatsapp-mcp-bridge` do app, rodado lá como o Claude Desktop
+11. **Ponte:** o `whatsapp-mcp-bridge` do app, rodado lá como o Claude Desktop
    roda, responde `initialize`, `tools/list` e uma chamada.
-11. **Reinício:** o app é fechado e aberto de novo, volta a `ready`, manda o
+12. **Reinício:** o app é fechado e aberto de novo, volta a `ready`, manda o
     aviso `online` com `reason` `started` e `offline_since` de pouco antes, e
     fica um só `wacli sync` rodando.
-12. **Pareamento depois de uma revogação** (`TestPairAfterRevokedSession`, só
+13. **Pareamento depois de uma revogação** (`TestPairAfterRevokedSession`, só
     com `REVOKED_SESSION`): fecha o app, guarda a sessão viva, põe no lugar a
     sessão revogada com o marcador e pede a conexão. O WhatsApp recusa a sessão
     antiga e o app tem de chegar ao QR code, não a "a conexão terminou sem

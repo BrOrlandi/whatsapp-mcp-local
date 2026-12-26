@@ -37,7 +37,9 @@ só dos comandos:
 |---|---|---|
 | Saída `--json` dos comandos (`{success, data, error}`) | todas as tools | uma tool passa a falhar ao ler a resposta |
 | Eventos `--events` do `sync` e do `auth` (`connected`, `qr_code`, `pair_code`, `history_sync`, `progress`…) | supervisor, pareamento, painel | o QR code ou o estado do sync deixam de aparecer |
-| O socket de delegação do `sync --follow` (`.send.sock` no Unix; named pipe `\\.\pipe\wacli-send-<hash>` no Windows desde o wacli 0.23) para receber envios e mudanças de estado das conversas | supervisor | envios esperam o tempo limite em vez de sair; arquivar e marcar como lida passam a pausar o sync |
+| O socket de delegação do `sync --follow` (`.send.sock` no Unix; named pipe `\\.\pipe\wacli-send-<hash>` no Windows desde o wacli 0.23) para receber envios, mudanças de estado das conversas, apagar, verificar números, foto de perfil, grupo ao vivo e link de convite | supervisor | envios esperam o tempo limite em vez de sair; os outros passam a pausar o sync |
+| O texto dos erros do wacli: "locked" quando o banco está ocupado, e "outcome unknown", "may still have gone through" ou "check before retrying" quando a resposta se perdeu | `IsLockError` e `OutcomeUnknown` (`internal/wacli/cli.go`) | apagar falha em vez de cair na pausa, ou diz que falhou quando não se sabe |
+| Os eventos `app_state_recovery_requested` e `app_state_recovery_requested_background` | contagem por dia no log de diagnóstico | a contagem fica em zero |
 | O webhook do `sync` (`--webhook`, `--webhook-secret`, `--webhook-events`, `--webhook-allow-private`) e o formato do que ele posta | relay dos webhooks (`internal/webhook`) | os webhooks param de receber; sem as flags, o sync roda sem elas e a API diz `"available": false` |
 | O arquivo `LOCK`, com `pid=` | recuperação depois de uma queda | um sync órfão não é encerrado sozinho |
 | O esquema do `wacli.db` (tabelas `messages`, `chats`, `contacts`, `groups`…), lido em modo somente leitura | prévias, nomes, contexto de áudio, saúde | a consulta afetada falha com erro de SQL |
