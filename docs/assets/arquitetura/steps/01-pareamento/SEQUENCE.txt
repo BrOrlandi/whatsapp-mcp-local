@@ -1,0 +1,38 @@
+---
+config:
+  theme: base
+  fontFamily: Arial, sans-serif
+  themeCSS: |
+    rect.actor[name="P"] { fill: #12755f !important; stroke: #12755f !important; }
+    rect.actor[name="A"] { fill: #34548e !important; stroke: #34548e !important; }
+    rect.actor[name="W"] { fill: #725196 !important; stroke: #725196 !important; }
+    rect.actor[name="C"] { fill: #176849 !important; stroke: #176849 !important; }
+    text.actor, text.actor tspan { fill: white !important; font-weight: bold; }
+  themeVariables:
+    signalColor: "#32384b"
+    signalTextColor: "#242c40"
+    actorLineColor: "#a2aec1"
+    actorBkg: "#34548e"
+    actorTextColor: "#ffffff"
+    loopTextColor: "#242c40"
+    labelTextColor: "#242c40"
+    labelBoxBkgColor: "#f4f7fa"
+    labelBoxBorderColor: "#9da9ba"
+  sequence:
+    mirrorActors: false
+    actorMargin: 35
+    messageMargin: 22
+---
+sequenceDiagram
+    participant P as Pessoa
+    %% Cada participante entra na primeira interação do fluxo.
+    create participant A as Painel local
+    P->>A: Inicia o pareamento
+    create participant W as wacli
+    A->>W: Inicia wacli auth
+    W-->>A: QR para vincular a conta
+    A-->>P: Exibe o QR
+    create participant C as WhatsApp no celular
+    P->>C: Escaneia em Dispositivos conectados
+    W-->>A: Conta vinculada
+    A->>W: Supervisor inicia sync --follow
