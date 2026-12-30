@@ -135,6 +135,17 @@ No processador, um áudio leva mais ou menos o próprio tempo, e a seção
 Transcrição de áudio das Configurações avisa disso. O primeiro uso depois de ligar o computador leva
 alguns segundos a mais para carregar o modelo.
 
+**O idioma.** Sem um idioma pedido, o whisper.cpp o detecta pelos primeiros 30
+segundos, entre os 99 que o modelo conhece, e a transcrição guardada diz qual
+foi (`language`). O whisper.cpp original roda o encoder, a parte pesada, duas
+vezes nesse trecho: uma para detectar e outra para transcrever. No processador
+isso quase dobrava o tempo de um áudio de até 30 segundos. O `whisper-cli` do
+projeto leva o `scripts/sidecars/whisper-encode-once.patch`, que aproveita a
+primeira passada: detectar passa a custar o mesmo que dizer o idioma, com o
+mesmo texto. Vale para os programas compilados com o patch, a partir do próximo
+`sidecars-N`; o pacote CUDA (o build oficial) e um `whisper-cli` do sistema
+continuam com as duas passadas.
+
 **Por que Whisper e não Parakeet V3.** O Handy oferece os dois. O Parakeet é
 mais rápido no processador, mas não aceita texto de contexto, e o contexto é o
 que corrige nomes e termos já na transcrição. O large-v3-turbo é o melhor
@@ -152,7 +163,7 @@ No `state.db` da pasta de dados, tabela `transcripts`, uma linha por áudio:
 | `raw_text` | o que o motor ouviu, preservado quando há correção |
 | `source` | `local`, `remote` (um servidor compatível com a OpenAI), `openai`, `corrected` (revisada) ou `client` (feita pela própria ferramenta de IA) |
 | `model` | o motor que gerou |
-| `language`, `created_at` | idioma pedido e data |
+| `language`, `created_at` | idioma pedido ou detectado (vazio quando o servidor não diz) e data |
 
 A partir daí, `get_chat_messages` e `search_messages` devolvem o campo
 `transcript` junto do áudio, e a busca também encontra palavras faladas. No
@@ -383,7 +394,7 @@ O protocolo:
 
 | Pedido | Resposta |
 |---|---|
-| `POST /v1/audio/transcriptions`, `multipart/form-data` com `file`, `model` (qualquer valor), `language`, `prompt`, `response_format` | `json` (padrão): `{"text"}`; `text`: o texto puro; `verbose_json`: `{"text", "language", "duration"}`. Os três levam também `engine` |
+| `POST /v1/audio/transcriptions`, `multipart/form-data` com `file`, `model` (qualquer valor), `language`, `prompt`, `response_format` | `json` (padrão): `{"text", "language"}`; `text`: o texto puro; `verbose_json`: `{"text", "language", "duration"}`. Os três levam também `engine` |
 | `GET /v1/models` | a lista da OpenAI (`whisper-1` e `whisper-large-v3-turbo`, vazia quando o motor não está instalado), mais `ready`, `accel`, `engine` e `version`: é a checagem que o painel e o `whatsapp_status` usam |
 | `GET /v1/health` | `{"ready", "accel", "engine", "version"}`, para quem monitora |
 

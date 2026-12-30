@@ -159,7 +159,7 @@ curl -s -H "Authorization: Bearer $CHAVE" http://127.0.0.1:47823/v1/health
 curl -s http://127.0.0.1:47823/v1/audio/transcriptions \
   -H "Authorization: Bearer $CHAVE" \
   -F file=@audio.ogg -F model=whisper-1 -F language=pt
-# {"engine":"whisper.cpp large-v3-turbo","text":"..."}
+# {"engine":"whisper.cpp large-v3-turbo","language":"pt","text":"..."}
 ```
 
 É o formato da OpenAI: `POST /v1/audio/transcriptions` em

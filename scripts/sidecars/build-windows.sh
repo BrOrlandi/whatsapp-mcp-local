@@ -17,7 +17,7 @@ out="$(mkdir -p "$1" && cd "$1" && pwd)"
 docker run --rm -v "$root:/src:ro" -v "$out:/out" -w /src "$IMAGE" bash -euo pipefail -c '
   apt-get update -qq >/dev/null
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-    mingw-w64 gcc libc6-dev cmake make curl ca-certificates xz-utils zip >/dev/null
+    mingw-w64 gcc libc6-dev cmake make patch curl ca-certificates xz-utils zip >/dev/null
   echo "toolchain: $(x86_64-w64-mingw32-gcc --version | head -1), mingw-w64 $(dpkg-query -W -f="\${Version}" mingw-w64-common), $(cmake --version | head -1)"
   rm -rf /out/win && mkdir -p /out/win
   WHISPER_CROSS_WINDOWS=1 scripts/sidecars/build-whisper.sh /out/win

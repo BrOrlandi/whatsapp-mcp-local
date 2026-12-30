@@ -120,7 +120,7 @@ func (e *Engine) Handler(token, version string) http.Handler {
 			prompt = prompt[len(prompt)-maxPrompt:]
 		}
 		// The request's context: when the client gives up, the work stops here.
-		text, seconds, err := e.transcribe(r.Context(), path, language, prompt)
+		h, err := e.transcribe(r.Context(), path, language, prompt)
 		if err != nil {
 			apiError(w, http.StatusInternalServerError, "server_error", "transcription_failed", err.Error())
 			return
@@ -129,11 +129,11 @@ func (e *Engine) Handler(token, version string) http.Handler {
 		case "text":
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
-			_, _ = io.WriteString(w, text+"\n")
+			_, _ = io.WriteString(w, h.Text+"\n")
 		case "verbose_json":
-			writeJSON(w, http.StatusOK, map[string]any{"task": "transcribe", "language": language, "duration": seconds, "text": text, "engine": serverEngine})
+			writeJSON(w, http.StatusOK, map[string]any{"task": "transcribe", "language": h.Language, "duration": h.Seconds, "text": h.Text, "engine": serverEngine})
 		default:
-			writeJSON(w, http.StatusOK, map[string]any{"text": text, "engine": serverEngine})
+			writeJSON(w, http.StatusOK, map[string]any{"text": h.Text, "language": h.Language, "engine": serverEngine})
 		}
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

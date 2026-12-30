@@ -95,7 +95,7 @@ histórico antigo e para reenviar mídia que expirou.
 
 | Peça | Versão | Origem | Para que serve |
 |---|---|---|---|
-| whisper.cpp (`whisper-cli`) | 1.9.2 | compilado pelo projeto (macOS, Linux e, desde o `sidecars-2`, Windows, cruzado com MinGW-w64 numa imagem Debian 13 fixada por digest), com o código fonte conferido por sha256, publicado num release `sidecars-N` | roda o modelo |
+| whisper.cpp (`whisper-cli`) | 1.9.2 | compilado pelo projeto (macOS, Linux e, desde o `sidecars-2`, Windows, cruzado com MinGW-w64 numa imagem Debian 13 fixada por digest), com o código fonte conferido por sha256 e o `scripts/sidecars/whisper-encode-once.patch`, publicado num release `sidecars-N` | roda o modelo |
 | ffmpeg mínimo | 7.1.1 | compilado pelo projeto (`scripts/sidecars/build-ffmpeg.sh`) | converte o áudio do WhatsApp (Ogg Opus, AAC, MP3) para WAV 16 kHz |
 | Modelo `ggml-large-v3-turbo-q5_0.bin` | 574.041.195 bytes | Hugging Face, `ggerganov/whisper.cpp`, conferido por sha256 | o Whisper large-v3-turbo quantizado |
 

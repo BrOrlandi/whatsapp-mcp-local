@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -419,24 +420,32 @@ func (e *Engine) download(ctx context.Context) error {
 // ISO-639-1 code or empty for automatic detection. Its errors reach the AI
 // through transcribe_audio, so they do not follow the panel's language.
 func (e *Engine) Transcribe(ctx context.Context, audio, language, prompt string) (string, error) {
-	text, _, err := e.transcribe(ctx, audio, language, prompt)
-	return text, err
+	h, err := e.transcribe(ctx, audio, language, prompt)
+	return h.Text, err
 }
 
-// transcribe is Transcribe that also says how long the voice note is, in
-// seconds, for the transcription server's verbose answer.
-func (e *Engine) transcribe(ctx context.Context, audio, language, prompt string) (string, float64, error) {
+// heard is what the engine made of a voice note.
+type heard struct {
+	Text string
+	// Language is the one asked for, or the one whisper.cpp detected; empty
+	// when it did not say.
+	Language string
+	Seconds  float64 // how long the voice note is
+}
+
+// transcribe is Transcribe that also says the language and the length.
+func (e *Engine) transcribe(ctx context.Context, audio, language, prompt string) (heard, error) {
 	s := e.Status()
 	if s.Unavailable != "" {
-		return "", 0, unavailableError(s.Unavailable)
+		return heard{}, unavailableError(s.Unavailable)
 	}
 	if !s.Ready {
-		return "", 0, fmt.Errorf("a transcrição local não está instalada (falta: %s)", strings.Join(s.Missing, ", "))
+		return heard{}, fmt.Errorf("a transcrição local não está instalada (falta: %s)", strings.Join(s.Missing, ", "))
 	}
 	select {
 	case e.slot <- struct{}{}:
 	case <-ctx.Done():
-		return "", 0, fmt.Errorf("the transcription waited for its turn and gave up: %w", ctx.Err())
+		return heard{}, fmt.Errorf("the transcription waited for its turn and gave up: %w", ctx.Err())
 	}
 	defer func() { <-e.slot }()
 	// The run's own limit starts once it has the engine, not while it waits:
@@ -446,7 +455,7 @@ func (e *Engine) transcribe(ctx context.Context, audio, language, prompt string)
 
 	dir, err := os.MkdirTemp("", "wamcp-asr-")
 	if err != nil {
-		return "", 0, err
+		return heard{}, err
 	}
 	defer os.RemoveAll(dir)
 	wav := filepath.Join(dir, "audio.wav")
@@ -455,11 +464,12 @@ func (e *Engine) transcribe(ctx context.Context, audio, language, prompt string)
 	platform.Background(conv)
 	if out, err := conv.CombinedOutput(); err != nil {
 		if missingRuntime(err) {
-			return "", 0, fmt.Errorf("%w: ffmpeg cannot start (%s)", ErrUnavailable, exitDetail(err))
+			return heard{}, fmt.Errorf("%w: ffmpeg cannot start (%s)", ErrUnavailable, exitDetail(err))
 		}
-		return "", 0, fmt.Errorf("ffmpeg não conseguiu ler o áudio: %s", failureText(out, err, 2))
+		return heard{}, fmt.Errorf("ffmpeg não conseguiu ler o áudio: %s", failureText(out, err, 2))
 	}
-	if language == "" {
+	auto := language == "" || language == "auto"
+	if auto {
 		language = "auto"
 	}
 	base := filepath.Join(dir, "out")
@@ -476,26 +486,50 @@ func (e *Engine) transcribe(ctx context.Context, audio, language, prompt string)
 	if p := strings.TrimSpace(prompt); p != "" {
 		args = append(args, "--prompt", p)
 	}
+	if auto {
+		args = append(args, "-oj") // the JSON says which language it detected
+	}
 	run := exec.CommandContext(ctx, s.Whisper, args...)
 	platform.Background(run)
 	if out, err := run.CombinedOutput(); err != nil {
 		if missingRuntime(err) {
 			log.Printf("transcription: the engine does not start on this computer (%s)", exitDetail(err))
 			e.markUnavailable(s.Whisper, UnavailableWindowsRuntime)
-			return "", 0, unavailableError(UnavailableWindowsRuntime)
+			return heard{}, unavailableError(UnavailableWindowsRuntime)
 		}
-		return "", 0, fmt.Errorf("whisper.cpp falhou: %s", failureText(out, err, 3))
+		return heard{}, fmt.Errorf("whisper.cpp falhou: %s", failureText(out, err, 3))
 	}
 	text, err := os.ReadFile(base + ".txt")
 	if err != nil {
-		return "", 0, fmt.Errorf("whisper.cpp não devolveu texto: %w", err)
+		return heard{}, fmt.Errorf("whisper.cpp não devolveu texto: %w", err)
 	}
 	// 16 kHz mono, 16 bits a sample: 32000 bytes a second after the header.
 	var seconds float64
 	if fi, err := os.Stat(wav); err == nil && fi.Size() > 44 {
 		seconds = float64(fi.Size()-44) / 32000
 	}
-	return cleanTranscript(string(text)), seconds, nil
+	if auto {
+		language = detectedLanguage(base + ".json")
+	}
+	return heard{Text: cleanTranscript(string(text)), Language: language, Seconds: seconds}, nil
+}
+
+// detectedLanguage reads the language from whisper-cli's JSON output, empty
+// when it is not there: the transcript is good without it.
+func detectedLanguage(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var out struct {
+		Result struct {
+			Language string `json:"language"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(raw, &out) != nil || out.Result.Language == "auto" {
+		return ""
+	}
+	return out.Result.Language
 }
 
 // cleanTranscript joins Whisper's segments into one paragraph and drops the

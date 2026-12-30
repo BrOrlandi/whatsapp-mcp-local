@@ -376,6 +376,10 @@ func TestTheServerSpeaksOpenAI(t *testing.T) {
 	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &verbose) != nil || verbose.Text != "heard [en] []" || verbose.Language != "en" || verbose.Duration == nil {
 		t.Errorf("verbose_json: %d %s", resp.StatusCode, body)
 	}
+	resp, body = post(map[string]string{"response_format": "verbose_json"}, true)
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &verbose) != nil || verbose.Language != "es" {
+		t.Errorf("verbose_json without a language must say the detected one: %d %s", resp.StatusCode, body)
+	}
 	resp, body = post(map[string]string{"response_format": "srt"}, true)
 	if resp.StatusCode != 400 || decodeErr(body).Error.Type != "invalid_request_error" {
 		t.Errorf("srt: %d %s", resp.StatusCode, body)

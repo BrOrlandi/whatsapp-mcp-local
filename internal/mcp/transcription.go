@@ -41,7 +41,7 @@ func (s *Server) Transcribe(ctx context.Context, m index.Message, language strin
 	if err != nil {
 		return t, audioCtx, "", "", contextLevel, err
 	}
-	t.Text, t.Raw, t.Model, t.Source = r.Text, r.Text, r.Model, r.Backend
+	t.Text, t.Raw, t.Language, t.Model, t.Source = r.Text, r.Text, r.Language, r.Model, r.Backend
 	if err := s.state.SaveTranscript(ctx, t); err != nil {
 		return t, audioCtx, r.Backend, r.Fallback, contextLevel, fmt.Errorf("transcribed, but could not keep the transcript: %w", err)
 	}
