@@ -245,6 +245,8 @@ func (s RemoteStatus) Where() string {
 // Result is a transcript and what made it.
 type Result struct {
 	Text string
+	// Language is the one asked for or detected; empty when unknown.
+	Language string
 	// Model names the engine, for the kept transcript.
 	Model string
 	// Backend is "remote", "openai" or "local".
@@ -740,26 +742,29 @@ func errorMessage(r io.Reader) string {
 var audioTypes = []string{".flac", ".m4a", ".mp3", ".mp4", ".mpeg", ".mpga", ".oga", ".ogg", ".wav", ".webm"}
 
 // transcribeRemote sends the voice note to the remote server or OpenAI, as
-// POST <base>/audio/transcriptions. engine is what the server says made it,
-// when it says.
-func transcribeRemote(ctx context.Context, s Settings, audio, language, prompt string) (text, engine string, err error) {
+// POST <base>/audio/transcriptions. heard is the language asked for or, when
+// the server says it, detected; engine is what the server says made it.
+func transcribeRemote(ctx context.Context, s Settings, audio, language, prompt string) (text, heard, engine string, err error) {
 	limit := int64(maxAudio)
 	if s.Mode == ModeOpenAI {
 		limit = openAIMaxAudio
 	}
 	f, err := os.Open(audio)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	defer f.Close()
 	if fi, err := f.Stat(); err == nil && fi.Size() > limit {
-		return "", "", fmt.Errorf("the voice note is too large to send to %s (%d MB)", s.where(), fi.Size()>>20)
+		return "", "", "", fmt.Errorf("the voice note is too large to send to %s (%d MB)", s.where(), fi.Size()>>20)
 	}
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	_ = w.WriteField("model", s.Model)
 	_ = w.WriteField("response_format", "json")
-	if language != "" && language != "auto" {
+	if language == "auto" {
+		language = ""
+	}
+	if language != "" {
 		_ = w.WriteField("language", language)
 	}
 	if strings.TrimSpace(prompt) != "" {
@@ -782,47 +787,52 @@ func transcribeRemote(ctx context.Context, s Settings, audio, language, prompt s
 	h.Set("Content-Type", ctype)
 	part, err := w.CreatePart(h)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if _, err := io.Copy(part, io.LimitReader(f, limit+1)); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if err := w.Close(); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, remoteTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.base()+"/audio/transcriptions", &body)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	req.Header.Set("Accept", "application/json")
 	authorize(req, s.Token)
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", "", unreachable(s, err)
+		return "", "", "", unreachable(s, err)
 	}
 	defer resp.Body.Close()
 	if err := answerError(s, resp); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return "", "", unreachable(s, err)
+		return "", "", "", unreachable(s, err)
 	}
 	var out struct {
-		Text   *string `json:"text"`
-		Engine string  `json:"engine"`
+		Text     *string `json:"text"`
+		Language string  `json:"language"`
+		Engine   string  `json:"engine"`
 	}
 	if json.Unmarshal(raw, &out) != nil || out.Text == nil {
 		// A server that answers text despite being asked for json.
 		if ct := resp.Header.Get("Content-Type"); strings.HasPrefix(ct, "text/plain") {
-			return strings.TrimSpace(string(raw)), "", nil
+			return strings.TrimSpace(string(raw)), language, "", nil
 		}
-		return "", "", fmt.Errorf("%s answered something other than a transcript", s.where())
+		return "", "", "", fmt.Errorf("%s answered something other than a transcript", s.where())
 	}
-	return strings.TrimSpace(*out.Text), out.Engine, nil
+	// Some servers write the name ("portuguese"): only a code is kept.
+	if len(out.Language) == 2 || len(out.Language) == 3 {
+		language = out.Language
+	}
+	return strings.TrimSpace(*out.Text), language, out.Engine, nil
 }
 
 // label names what made a transcript, for the kept transcript.
@@ -849,10 +859,10 @@ func (e *Engine) TranscribeAny(ctx context.Context, audio, language, prompt stri
 	if s.Offsite() {
 		err := s.usable()
 		if err == nil {
-			var text, engine string
-			text, engine, err = transcribeRemote(ctx, s, audio, language, prompt)
+			var text, heard, engine string
+			text, heard, engine, err = transcribeRemote(ctx, s, audio, language, prompt)
 			if err == nil {
-				return Result{Text: text, Model: label(s, engine), Backend: s.Mode}, nil
+				return Result{Text: text, Language: heard, Model: label(s, engine), Backend: s.Mode}, nil
 			}
 			if ctx.Err() != nil {
 				return Result{}, err
@@ -868,15 +878,15 @@ func (e *Engine) TranscribeAny(ctx context.Context, audio, language, prompt stri
 			}
 			return Result{}, fmt.Errorf("%w; transcription is not installed on this computer to fall back on", err)
 		}
-		text, lerr := e.Transcribe(ctx, audio, language, prompt)
+		h, lerr := e.transcribe(ctx, audio, language, prompt)
 		if lerr != nil {
 			return Result{}, fmt.Errorf("%v; on this computer: %w", err, lerr)
 		}
-		return Result{Text: text, Model: Label, Backend: ModeLocal, Fallback: err.Error()}, nil
+		return Result{Text: h.Text, Language: h.Language, Model: Label, Backend: ModeLocal, Fallback: err.Error()}, nil
 	}
-	text, err := e.Transcribe(ctx, audio, language, prompt)
+	h, err := e.transcribe(ctx, audio, language, prompt)
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Text: text, Model: Label, Backend: ModeLocal}, nil
+	return Result{Text: h.Text, Language: h.Language, Model: Label, Backend: ModeLocal}, nil
 }

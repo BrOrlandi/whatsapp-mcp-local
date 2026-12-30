@@ -14,6 +14,7 @@
 # dependency.
 set -euo pipefail
 
+here="$(cd "$(dirname "$0")" && pwd)"
 VERSION="${WHISPER_VERSION:-1.9.2}"
 # The sha256 of that version's source archive: another version must say its
 # own in WHISPER_SHA256.
@@ -33,6 +34,10 @@ if [ "$got" != "$SHA256" ]; then
 fi
 tar -xzf "$WORK/src.tar.gz" -C "$WORK"
 src="$WORK/whisper.cpp-${VERSION}"
+# Detecting the language runs the encoder on the first 30 seconds, and
+# whisper.cpp then runs it again on the same audio to transcribe it: the patch
+# keeps the first result, so detecting costs nothing.
+patch -s -d "$src" -p1 <"$here/whisper-encode-once.patch"
 
 flags=(
   -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF

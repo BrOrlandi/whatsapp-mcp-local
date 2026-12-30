@@ -34,9 +34,12 @@ func fakeTools(t *testing.T) {
 	}
 	// The last argument is the WAV file to write.
 	write(ffmpeg, `for a; do last=$a; done; : > "$last"`+"\n")
-	write(whisper, `while [ $# -gt 0 ]; do case "$1" in -of) of=$2; shift;; -l) l=$2; shift;; --prompt) p=$2; shift;; esac; shift; done
+	write(whisper, `while [ $# -gt 0 ]; do case "$1" in -of) of=$2; shift;; -l) l=$2; shift;; --prompt) p=$2; shift;; -oj) json=1;; esac; shift; done
 if [ -n "$FAKE_WHISPER_SLEEP" ]; then sleep "$FAKE_WHISPER_SLEEP"; fi
 printf 'heard [%s] [%s]\n[BLANK_AUDIO]\n' "$l" "$p" > "$of.txt"
+# With -l auto, whisper-cli says what it detected.
+d=$l; if [ "$l" = auto ]; then d=es; fi
+if [ -n "$json" ]; then printf '{"params":{"language":"%s"},"result":{"language":"%s"}}' "$l" "$d" > "$of.json"; fi
 `)
 	old := systemTools
 	systemTools = func() sidecar.Tools { return sidecar.Tools{Whisper: whisper, FFmpeg: ffmpeg, Accel: "cpu"} }
@@ -113,6 +116,29 @@ func TestRemoteTranscribesWithContextAndLanguage(t *testing.T) {
 	st := e.RemoteStatus(context.Background(), true)
 	if !st.Configured || !st.Reachable || !st.Ready || st.Accel != "cpu" || st.Version != "test" || st.Mode != ModeRemote || st.Model != DefaultModel {
 		t.Errorf("status = %+v", st)
+	}
+}
+
+// The language detected here, or by an app's transcription server, comes back
+// with the transcript; one that was asked for is kept as asked.
+func TestTheDetectedLanguage(t *testing.T) {
+	fakeTools(t)
+	here := engine(t, true)
+	there := engine(t, false)
+	if err := there.SetRemote(transcriptionServer(t).URL, token); err != nil {
+		t.Fatal(err)
+	}
+	for name, e := range map[string]*Engine{"local": here, "remote": there} {
+		for asked, want := range map[string]string{"": "es", "auto": "es", "pt": "pt"} {
+			r, err := e.TranscribeAny(context.Background(), audioFile(t), asked, "")
+			if err != nil || r.Backend != name || r.Language != want {
+				t.Errorf("%s, asked %q: %+v, %v; want language %q", name, asked, r, err, want)
+			}
+		}
+	}
+	// Without the JSON the transcript is still good.
+	if got := detectedLanguage(filepath.Join(t.TempDir(), "none.json")); got != "" {
+		t.Errorf("no file: %q", got)
 	}
 }
 

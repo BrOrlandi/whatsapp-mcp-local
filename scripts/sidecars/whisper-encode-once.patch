@@ -1,0 +1,35 @@
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 2a95bdb..6c05f9b 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -6829,6 +6829,9 @@ int whisper_full_with_state(
+         }
+     }
+ 
++    // the audio context of the encoder output language detection leaves in the state (-1: none)
++    int detect_audio_ctx = -1;
++
+     // auto-detect language if not specified
+     if (params.language == nullptr || strlen(params.language) == 0 || strcmp(params.language, "auto") == 0 || params.detect_language) {
+         std::vector<float> probs(whisper_lang_max_id() + 1, 0.0f);
+@@ -6838,6 +6841,7 @@ int whisper_full_with_state(
+             WHISPER_LOG_ERROR("%s: failed to auto-detect language\n", __func__);
+             return -3;
+         }
++        detect_audio_ctx = state->exp_n_audio_ctx;
+         state->lang_id = lang_id;
+         params.language = whisper_lang_str(lang_id);
+ 
+@@ -7037,8 +7041,10 @@ int whisper_full_with_state(
+             }
+         }
+ 
+-        // encode audio features starting at offset seek
+-        if (!whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {
++        // encode audio features starting at offset seek, unless detecting the language just encoded this window
++        const bool encoded = seek == 0 && detect_audio_ctx == params.audio_ctx;
++        detect_audio_ctx = -1;
++        if (!encoded && !whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {
+             WHISPER_LOG_ERROR("%s: failed to encode\n", __func__);
+             return -6;
+         }

@@ -167,7 +167,7 @@ func definitions() []any {
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"message_id": stringSchema("Id of the audio message, as returned by the reading tools."),
 				"chat_jid":   stringSchema("Optional conversation of the message."),
-				"language":   stringSchema("Optional ISO-639-1 code of the spoken language, for example pt or en. Detected automatically when omitted."),
+				"language":   stringSchema("Optional ISO-639-1 code of the spoken language, for example pt or en. Leave it out unless the user said which it is: the engine detects it, and a wrong code garbles or translates the transcript. The transcript's language is the one asked for or, without one, the one detected, when known."),
 				"refresh":    map[string]any{"type": "boolean", "description": "Transcribe again even if a transcript is already kept, with the current settings (a kept transcript stays as it was made, also after the context setting changes)."},
 			}, "required": []string{"message_id"}},
 		},
